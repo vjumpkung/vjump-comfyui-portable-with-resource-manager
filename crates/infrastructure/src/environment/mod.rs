@@ -1,6 +1,7 @@
 //! Adapters of the environment context: tools, Python, packages, verification, ComfyUI source,
 //! persistence and the install manifest.
 
+mod cache;
 pub mod curated;
 pub mod exec;
 pub mod hardware;
@@ -20,3 +21,5 @@ pub mod switcher;
 pub mod tools;
 pub mod verify;
 pub mod wheels;
+
+pub use cache::clear_portable_caches;

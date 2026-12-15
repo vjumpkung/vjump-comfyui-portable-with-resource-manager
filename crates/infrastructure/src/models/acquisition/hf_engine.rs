@@ -16,6 +16,14 @@ use async_trait::async_trait;
 use domain::{models::acquisition::*, settings::CredentialKind};
 use std::{ffi::OsString, path::PathBuf, sync::Arc, time::Instant};
 
+// HF transfers run independently of the maintenance gate. Hold a shared lease
+// through child exit so cleanup cannot remove files beneath a live download.
+static CACHE: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
+pub fn try_lock_cache() -> Option<tokio::sync::RwLockWriteGuard<'static, ()>> {
+    CACHE.try_write().ok()
+}
+
 pub struct HfDownloadCommand {
     spec: CommandSpec,
 }
@@ -111,6 +119,7 @@ impl Downloader for HfDownloader {
         sink: Arc<dyn ProgressSink>,
         cancel: CancelToken,
     ) -> Result<TransferResult> {
+        let _cache = CACHE.read().await;
         let directory = self
             .staging
             .hf_directory(job, true)
