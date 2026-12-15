@@ -9,6 +9,7 @@
     "core:default",
     "allow-app-ready",
     "allow-app-info",
+    "allow-cache-clear",
     "allow-settings-get",
     "allow-settings-set",
     "allow-secret-set",

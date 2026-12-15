@@ -6,6 +6,7 @@ import { invoke as __TAURI_INVOKE, Channel } from "@tauri-apps/api/core";
 export const commands = {
 	appReady: () => __TAURI_INVOKE<boolean>("app_ready"),
 	appInfo: () => typedError<AppInfoDto, IpcError>(__TAURI_INVOKE("app_info")),
+	cacheClear: () => typedError<null, IpcError>(__TAURI_INVOKE("cache_clear")),
 	settingsGet: () => typedError<SettingsDto, IpcError>(__TAURI_INVOKE("settings_get")),
 	settingsSet: (input: UpdateSettingsDto) => typedError<SettingsDto, IpcError>(__TAURI_INVOKE("settings_set", { input })),
 	secretSet: (input: SecretSetInput) => typedError<null, IpcError>(__TAURI_INVOKE("secret_set", { input })),

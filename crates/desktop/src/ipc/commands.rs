@@ -1,3 +1,4 @@
+use application::environment::EnvironmentAppError;
 use application::settings::UpdateSettingsInput;
 use domain::settings::{CloseBehavior, CredentialKind, HfEngine, Language, Theme};
 use tauri::{Manager, State};
@@ -116,4 +117,33 @@ pub async fn secret_status(
             .map(Into::into);
     }
     Ok(dto)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn cache_clear(state: State<'_, AppState>) -> Result<(), IpcError> {
+    let services = state.services()?;
+    let root = services.root.root.clone();
+    let lease = services
+        .gate
+        .try_acquire()
+        .await
+        .map_err(EnvironmentAppError::Gate)?;
+    services
+        .setup
+        .deps
+        .runtime
+        .ensure_stopped(&root)
+        .await
+        .map_err(EnvironmentAppError::Runtime)?;
+    let cache = infrastructure::models::acquisition::hf_engine::try_lock_cache()
+        .ok_or_else(|| IpcError::new("cache_busy", "Wait for Hugging Face downloads to finish."))?;
+    let failed = || IpcError::new("cache_failed", "Some cache files could not be removed.");
+    tokio::task::spawn_blocking(move || {
+        let _guards = (lease, cache);
+        infrastructure::environment::clear_portable_caches(&root)
+    })
+    .await
+    .map_err(|_| failed())?
+    .map_err(|_| failed())
 }

@@ -13,6 +13,7 @@ pub fn builder<R: tauri::Runtime>() -> Builder<R> {
             // Specta needs a concrete runtime for metadata; the invoke handler stays generic.
             commands::app_ready::<tauri::Wry>,
             commands::app_info,
+            commands::cache_clear,
             commands::settings_get,
             commands::settings_set,
             commands::secret_set,

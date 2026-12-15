@@ -7,6 +7,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "app_ready",
             "app_info",
+            "cache_clear",
             "settings_get",
             "settings_set",
             "secret_set",

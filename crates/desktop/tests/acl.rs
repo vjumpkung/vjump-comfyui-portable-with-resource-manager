@@ -27,6 +27,7 @@ fn commands(app: &TestApp) -> Vec<(&'static str, Value, Expect)> {
     vec![
         ("app_ready", json!({}), Success),
         ("app_info", json!({}), Success),
+        ("cache_clear", json!({}), Success),
         ("settings_get", json!({}), Success),
         (
             "settings_set",
