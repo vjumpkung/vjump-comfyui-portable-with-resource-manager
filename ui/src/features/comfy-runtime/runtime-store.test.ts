@@ -55,6 +55,7 @@ it('applies the snapshot, appends sanitized log chunks and keeps carriage return
   const state = store.getSnapshot()
   expect(state.status?.lifecycle).toBe('running')
   expect(state.log).toBe('one\n10%\rdone\n')
+  expect(state.logEnd).toBe(state.log.length)
   expect(state.connected).toBe(true)
   release()
 })
@@ -116,5 +117,9 @@ it('bounds the retained log text', async () => {
     })
   }
   expect(store.getSnapshot().log.length).toBe(256 * 1024)
+  expect(store.getSnapshot().logEnd).toBe(400 * 1024)
+  const generation = store.getSnapshot().logGeneration
+  store.clearLog()
+  expect(store.getSnapshot()).toMatchObject({ log: '', logEnd: 0, logGeneration: generation + 1 })
   release()
 })

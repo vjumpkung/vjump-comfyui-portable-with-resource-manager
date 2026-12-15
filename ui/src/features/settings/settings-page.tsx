@@ -1,4 +1,5 @@
 import { useTranslation } from '@/shared/i18n'
+import { CachePanel } from './cache-panel'
 import { CredentialsPanel } from './credentials-panel'
 import { DiagnosticsPanel } from './diagnostics-panel'
 import { SettingsForm } from './settings-form'
@@ -59,6 +60,7 @@ export function SettingsPage({
           </div>
         </CardContent>
       </Card>
+      <CachePanel maintenanceBusy={maintenanceBusy} />
       <UpdatesPanel maintenanceBusy={maintenanceBusy} />
       <DiagnosticsPanel />
     </div>

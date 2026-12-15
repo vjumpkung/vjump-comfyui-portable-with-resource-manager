@@ -93,6 +93,7 @@ export const gateway = {
   appReady: (): Promise<boolean> =>
     unwrap(async () => ({ status: 'ok', data: await commands.appReady() })),
   appInfo: (): Promise<AppInfoDto> => unwrap(() => commands.appInfo()),
+  cacheClear: (): Promise<null> => unwrap(() => commands.cacheClear()),
   settingsGet: (): Promise<SettingsDto> => unwrap(() => commands.settingsGet()),
   settingsSet: (input: UpdateSettingsDto): Promise<SettingsDto> =>
     unwrap(() => commands.settingsSet(input)),

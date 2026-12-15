@@ -7,7 +7,7 @@ import { environmentKeys } from '@/shared/lib/environment-queries'
 export function useSetupRun() {
   const client = useQueryClient()
   const mounted = useRef(true)
-  const [lines, setLines] = useState<string[]>([])
+  const [log, setLog] = useState<{ lines: string[]; total: number }>({ lines: [], total: 0 })
   const [progress, setProgress] = useState<Extract<SetupEventDto, { kind: 'progress' }> | null>(
     null,
   )
@@ -34,7 +34,10 @@ export function useSetupRun() {
       gateway.setupRun(input, (event) => {
         if (!mounted.current) return
         if (event.kind === 'log')
-          setLines((current) => [...current.slice(-499), `[${event.step}] ${event.line}`])
+          setLog((current) => ({
+            lines: [...current.lines.slice(-499), `[${event.step}] ${event.line}`],
+            total: current.total + 1,
+          }))
         if (event.kind === 'progress') setProgress(event)
         if (event.kind === 'finished') setFinished(event)
         if (event.kind !== 'log' && event.kind !== 'progress') refresh()
@@ -47,5 +50,5 @@ export function useSetupRun() {
     onSuccess: refresh,
     onError: refresh,
   })
-  return { action, cancel, lines, progress, finished }
+  return { action, cancel, log, progress, finished }
 }

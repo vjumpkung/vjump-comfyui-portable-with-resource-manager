@@ -62,7 +62,7 @@ export function RunProgress({
   renderCuratedReview: (props: CuratedReviewProps) => ReactNode
 }) {
   const { t } = useTranslation()
-  const { action, cancel, lines, progress, finished } = controller
+  const { action, cancel, log, progress, finished } = controller
   const [consent, setConsent] = useState<string | null>(null)
   const reviewKey = JSON.stringify([
     run?.id,
@@ -281,7 +281,7 @@ export function RunProgress({
         </CardHeader>
         <CardContent>
           <Suspense fallback={<p role="status">{t('setup.run.loadingLog')}</p>}>
-            <LogView lines={lines} />
+            <LogView lines={log.lines} total={log.total} />
           </Suspense>
         </CardContent>
       </Card>

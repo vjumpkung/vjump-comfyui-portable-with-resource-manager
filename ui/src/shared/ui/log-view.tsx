@@ -32,6 +32,8 @@ function newTerminal() {
     theme: {
       background: '#00000000',
       foreground: '#e0e5ec',
+      red: '#ff9e9e',
+      green: '#a8f3b7',
       cyan: '#9ffaff',
       blue: '#9ffaff',
       yellow: '#fff89c',
@@ -41,8 +43,17 @@ function newTerminal() {
   })
 }
 
-export function LogView({ lines }: { lines: string[] }) {
-  const { t } = useTranslation()
+// Only add app-controlled colors after stripping subprocess control bytes.
+function coloredLog(text: string): string {
+  return text
+    .replace(/\b(?:errors?|failed|failure|fatal|exception|traceback)\b/gi, '\x1b[31m$&\x1b[0m')
+    .replace(/\b(?:warn(?:ings?)?|deprecated)\b/gi, '\x1b[33m$&\x1b[0m')
+    .replace(/\b(?:success(?:ful(?:ly)?)?|completed|done|installed)\b/gi, '\x1b[32m$&\x1b[0m')
+    .replace(/\binfo\b|\b\d{1,3}(?:\.\d+)?%/gi, '\x1b[36m$&\x1b[0m')
+}
+
+function useTerminal<T>() {
+  const previousRef = useRef<T | null>(null)
   const host = useRef<HTMLDivElement>(null)
   const terminal = useRef<Terminal | null>(null)
   useEffect(() => {
@@ -58,18 +69,44 @@ export function LogView({ lines }: { lines: string[] }) {
     observer.observe(host.current)
     return () => {
       observer.disconnect()
+      previousRef.current = null
       terminal.current = null
       term.dispose()
     }
   }, [])
+  return { host, terminal, previousRef }
+}
+
+// Custom-node status reports a rolling tail without an absolute line count.
+function tailOverlap(before: string[], after: string[]): number {
+  for (let size = Math.min(before.length, after.length); size > 0; size--) {
+    let index = 0
+    while (index < size && before[before.length - size + index] === after[index]) index++
+    if (index === size) return size
+  }
+  return 0
+}
+
+export function LogView({ lines, total }: { lines: string[]; total?: number }) {
+  const { t } = useTranslation()
+  const { host, terminal, previousRef } = useTerminal<{ lines: string[]; total: number }>()
   useEffect(() => {
     const term = terminal.current
     if (!term) return
-    term.clear()
-    // Bounded React buffer also bounds terminal work on long installations.
-    term.write('\x1b[H\x1b[2J')
-    term.write(lines.map(plainLog).join('\r\n'))
-  }, [lines])
+    const last = previousRef.current
+    const overlap = !last
+      ? 0
+      : total === undefined
+        ? tailOverlap(last.lines, lines)
+        : lines.length - (total - last.total)
+    previousRef.current = { lines, total: total ?? lines.length }
+    if (overlap === lines.length && lines.length > 0) return
+    const append = overlap > 0 && overlap <= lines.length
+    // Queue any reset with its replacement to preserve xterm write order.
+    const prefix = append ? '\r\n' : last?.lines.length ? '\x1bc' : ''
+    const next = append ? lines.slice(overlap) : lines
+    if (prefix || next.length) term.write(prefix + coloredLog(next.map(plainLog).join('\r\n')))
+  }, [lines, total, previousRef, terminal])
   return (
     <div
       data-slot="log-view"
@@ -80,41 +117,24 @@ export function LogView({ lines }: { lines: string[] }) {
   )
 }
 
-/** Streams raw output into a terminal, preserving carriage returns so progress bars redraw in
- * place. `text` only grows by appending; any other change rewrites the terminal. */
-export function StreamLogView({ text, label }: { text: string; label: string }) {
-  const host = useRef<HTMLDivElement>(null)
-  const terminal = useRef<Terminal | null>(null)
-  const written = useRef('')
-  useEffect(() => {
-    if (!host.current) return
-    const term = newTerminal()
-    const fit = new FitAddon()
-    term.loadAddon(fit)
-    term.open(host.current)
-    terminal.current = term
-    written.current = ''
-    const observer = new ResizeObserver(() => {
-      if (host.current?.clientWidth) fit.fit()
-    })
-    observer.observe(host.current)
-    return () => {
-      observer.disconnect()
-      terminal.current = null
-      term.dispose()
-    }
-  }, [])
+/** The runtime store sanitizes text and keeps carriage returns for progress bars.
+ * Each snapshot or explicit clear mounts a new view. */
+export function StreamLogView({ text, end, label }: { text: string; end: number; label: string }) {
+  const { host, terminal, previousRef } = useTerminal<number>()
   useEffect(() => {
     const term = terminal.current
     if (!term) return
-    if (text.startsWith(written.current)) {
-      term.write(text.slice(written.current.length))
-    } else {
-      term.reset()
-      term.write(text)
+    const last = previousRef.current
+    previousRef.current = end
+    if (last === end) return
+    const added = last === null ? text.length : end - last
+    if (added > text.length || added < 0) {
+      // A whole buffer was lost between renders.
+      term.write('\x1bc' + coloredLog(text))
+    } else if (added) {
+      term.write(coloredLog(text.slice(-added)))
     }
-    written.current = text
-  }, [text])
+  }, [text, end, previousRef, terminal])
   return (
     <div
       data-slot="log-view"

@@ -276,7 +276,12 @@ export function ComfyPage() {
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <Suspense fallback={<Skeleton className="h-80" />}>
-            <StreamLogView text={runtime.log} label={t('runtime.comfyLog')} />
+            <StreamLogView
+              key={runtime.logGeneration}
+              text={runtime.log}
+              end={runtime.logEnd}
+              label={t('runtime.comfyLog')}
+            />
           </Suspense>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" onClick={() => runtimeStore.clearLog()}>

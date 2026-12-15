@@ -9,6 +9,9 @@ export interface RuntimeState {
   status: ComfyStatusDto | null
   /** Sanitized stream text with carriage returns preserved. */
   log: string
+  /** Absolute UTF-16 position within this snapshot, even after the retained text rolls. */
+  logEnd: number
+  logGeneration: number
   connected: boolean
   /** A pending manager close request that waits for the user's answer. */
   closeRequest: string | null
@@ -28,6 +31,8 @@ export function createRuntimeStore(api: Api = gateway) {
   let state: RuntimeState = {
     status: null,
     log: '',
+    logEnd: 0,
+    logGeneration: 0,
     connected: false,
     closeRequest: null,
   }
@@ -45,20 +50,26 @@ export function createRuntimeStore(api: Api = gateway) {
   function onEvent(attempt: number, event: ComfyEventDto) {
     if (attempt !== generation) return
     switch (event.kind) {
-      case 'snapshot':
+      case 'snapshot': {
+        const log = bounded(event.logs.map((chunk) => plainStream(chunk.text)).join(''))
         set({
           status: event.status,
-          log: bounded(event.logs.map((chunk) => plainStream(chunk.text)).join('')),
+          log,
+          logEnd: log.length,
+          logGeneration: state.logGeneration + 1,
           connected: true,
           closeRequest: event.status.pendingCloseRequest,
         })
         break
+      }
       case 'comfy:state':
         set({ status: event.status })
         break
-      case 'comfy:log':
-        set({ log: bounded(state.log + plainStream(event.chunk.text)) })
+      case 'comfy:log': {
+        const chunk = plainStream(event.chunk.text)
+        set({ log: bounded(state.log + chunk), logEnd: state.logEnd + chunk.length })
         break
+      }
       case 'gap':
         // The subscriber fell behind: take a fresh authoritative snapshot.
         reconnect()
@@ -128,7 +139,7 @@ export function createRuntimeStore(api: Api = gateway) {
       set({ status, closeRequest: status.pendingCloseRequest })
     },
     clearLog: () => {
-      set({ log: '' })
+      set({ log: '', logEnd: 0, logGeneration: state.logGeneration + 1 })
     },
   }
 }

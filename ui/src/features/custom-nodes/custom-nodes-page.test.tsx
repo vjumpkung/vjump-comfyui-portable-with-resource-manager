@@ -266,8 +266,11 @@ it('shows the authoritative log tail of the selected operation', async () => {
   fireEvent.click(
     await screen.findByRole('button', { name: /Show details of the install of Broken Pack/ }),
   )
-  const log = await screen.findByTestId('log')
+  const dialog = await screen.findByRole('dialog', { name: 'Operation details' })
+  const log = await within(dialog).findByTestId('log')
   expect(log.textContent).toBe('pip failed\nexit 1')
+  fireEvent.click(button('Close'))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 it('git_refusal_displays_status', async () => {
@@ -451,6 +454,10 @@ it('cancel_uses_request_plan_and_batch_keys', async () => {
   await loaded()
   await prepareFromGit()
   await waitFor(() => expect(gateway.nodePrepareGit).toHaveBeenCalledTimes(1))
+  const progress = screen.getByRole('dialog')
+  expect(within(progress).getByRole('status').textContent).toMatch(/Checking the source/)
+  fireEvent.keyDown(progress, { key: 'Escape' })
+  expect(screen.queryByRole('button', { name: 'Browse Registry' })).toBeNull()
   const requestId = vi.mocked(gateway.nodePrepareGit).mock.calls[0][0].requestId
   fireEvent.click(await screen.findByRole('button', { name: 'Cancel preparation' }))
   expect(gateway.nodeCancel).toHaveBeenCalledWith(requestId)
@@ -472,6 +479,10 @@ it('cancel_uses_request_plan_and_batch_keys', async () => {
   await installAndApply()
   fireEvent.click(await screen.findByRole('button', { name: 'Request cancellation' }))
   expect(gateway.nodeCancel).toHaveBeenCalledWith('plan-7')
+  expect(button('Request cancellation').disabled).toBe(true)
+  expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toMatch(
+    /Cancellation requested/,
+  )
   commit.resolve(outcome())
   await screen.findByText('Installed pack.')
   second.unmount()

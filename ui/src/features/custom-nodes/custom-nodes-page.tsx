@@ -1,3 +1,4 @@
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui/dialog'
 import { useQueryClient } from '@tanstack/react-query'
 import { FolderOpen, LoaderCircle, Puzzle, Search, TriangleAlert, Wrench } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -213,6 +214,12 @@ export function CustomNodesPage({
     />
   )
 
+  const busy = actions.busy
+  const installing =
+    busy?.kind === 'prepare' && busy.context.kind === 'prepare'
+      ? busy.context.preparation.kind === 'git' || busy.context.preparation.kind === 'registry'
+      : busy?.kind === 'commit' && actions.review?.[0]?.kind === 'install'
+
   const offerRestart = actions.restartOffered || restart.kind !== 'idle'
 
   return (
@@ -342,34 +349,69 @@ export function CustomNodesPage({
           </Alert>
         )}
 
-      {actions.busy && (
-        <Alert role="status">
-          <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
-          <AlertTitle>
-            {t('customNodes.busy', { context: actionContextLabel(actions.busy.context) })}
-          </AlertTitle>
-          <AlertDescription>
-            <p>
-              {actions.cancelRequested
-                ? t('customNodes.cancelRequested')
-                : actions.busy.kind === 'direct'
-                  ? t('customNodes.cannotCancel')
-                  : t('customNodes.closingHint')}
-            </p>
-            {actions.busy.kind === 'prepare' && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={actions.cancelRequested}
-                  onClick={actions.requestCancel}
-                >
-                  {t('customNodes.cancelPreparation')}
-                </Button>
+      {installing && busy ? (
+        <Dialog open>
+          <DialogContent showCloseButton={false}>
+            <div className="flex min-w-0 items-start gap-3">
+              <LoaderCircle
+                className="mt-1 size-5 shrink-0 text-primary motion-safe:animate-spin"
+                aria-hidden="true"
+              />
+              <div className="min-w-0 space-y-2">
+                <DialogTitle className="[overflow-wrap:anywhere]">
+                  {actionContextLabel(busy.context)}
+                </DialogTitle>
+                <DialogDescription role="status">
+                  {actions.cancelRequested
+                    ? t('customNodes.cancelRequested')
+                    : busy.kind === 'prepare'
+                      ? t('customNodes.install.checking')
+                      : t('customNodes.install.verifying')}
+                </DialogDescription>
               </div>
-            )}
-          </AlertDescription>
-        </Alert>
+            </div>
+            <Button
+              className="justify-self-end"
+              variant="outline"
+              disabled={actions.cancelRequested}
+              onClick={actions.requestCancel}
+            >
+              {busy.kind === 'prepare'
+                ? t('customNodes.cancelPreparation')
+                : t('customNodes.review.requestCancel')}
+            </Button>
+          </DialogContent>
+        </Dialog>
+      ) : (
+        actions.busy && (
+          <Alert role="status">
+            <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
+            <AlertTitle>
+              {t('customNodes.busy', { context: actionContextLabel(actions.busy.context) })}
+            </AlertTitle>
+            <AlertDescription>
+              <p>
+                {actions.cancelRequested
+                  ? t('customNodes.cancelRequested')
+                  : actions.busy.kind === 'direct'
+                    ? t('customNodes.cannotCancel')
+                    : t('customNodes.closingHint')}
+              </p>
+              {actions.busy.kind === 'prepare' && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={actions.cancelRequested}
+                    onClick={actions.requestCancel}
+                  >
+                    {t('customNodes.cancelPreparation')}
+                  </Button>
+                </div>
+              )}
+            </AlertDescription>
+          </Alert>
+        )
       )}
       {!actions.review && failureNotice}
       {actions.notice && (
@@ -595,7 +637,7 @@ export function CustomNodesPage({
           }}
         />
       )}
-      {actions.review && (
+      {!installing && actions.review && (
         <ReviewDialog
           plans={actions.review}
           busy={actions.busy?.kind === 'commit'}

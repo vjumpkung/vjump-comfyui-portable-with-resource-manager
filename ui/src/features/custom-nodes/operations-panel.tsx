@@ -1,3 +1,4 @@
+import { Dialog, DialogContent, DialogTitle } from '@/shared/ui/dialog'
 import { LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 
@@ -57,10 +58,11 @@ function OperationDetail({
   const lines = operationLines(status.data, logs, operationId)
   const operation = status.data
   return (
-    <div
-      className="flex flex-col gap-3 rounded-lg border p-4"
-      aria-label={t('customNodes.operation.selected')}
+    <DialogContent
+      className="max-h-[85vh] overflow-y-auto sm:max-w-3xl"
+      aria-describedby={undefined}
     >
+      <DialogTitle className="pr-8">{t('customNodes.operation.selected')}</DialogTitle>
       {status.isPending && (
         <p role="status" className="text-sm text-muted-foreground">
           {t('customNodes.operation.loading')}
@@ -89,24 +91,22 @@ function OperationDetail({
             <p className="text-sm text-muted-foreground">{t('customNodes.operation.loadingLog')}</p>
           }
         >
-          <LogView lines={lines} />
+          <LogView key={operationId} lines={lines} />
         </Suspense>
-      ) : (
+      ) : status.isSuccess ? (
         <p className="text-sm text-muted-foreground">{t('customNodes.operation.noLogs')}</p>
-      )}
-    </div>
+      ) : null}
+    </DialogContent>
   )
 }
 
 function OperationRow({
   operation,
-  selected,
   onSelect,
   onKeepFiles,
   disabled,
 }: {
   operation: OperationDto
-  selected: boolean
   onSelect: () => void
   onKeepFiles?: () => void
   disabled: boolean
@@ -141,16 +141,14 @@ function OperationRow({
           variant="ghost"
           size="sm"
           className="ml-auto"
-          aria-pressed={selected}
-          aria-label={t(
-            selected
-              ? 'customNodes.operation.hideDetailsOf'
-              : 'customNodes.operation.showDetailsOf',
-            { action: t(KIND_LABEL[operation.kind]).toLowerCase(), name: operation.nodeName },
-          )}
+          aria-haspopup="dialog"
+          aria-label={t('customNodes.operation.showDetailsOf', {
+            action: t(KIND_LABEL[operation.kind]).toLowerCase(),
+            name: operation.nodeName,
+          })}
           onClick={onSelect}
         >
-          {selected ? t('customNodes.operation.hideDetails') : t('customNodes.operation.details')}
+          {t('customNodes.operation.details')}
         </Button>
       </div>
       {operation.failure && (
@@ -193,7 +191,6 @@ export function OperationsPanel({
 }) {
   const { t } = useTranslation()
   const blocking = unresolved.filter((operation) => operation.blocksStart)
-  const toggle = (id: string) => onSelect(selectedId === id ? null : id)
   return (
     <section aria-label={t('customNodes.operation.title')} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -248,8 +245,7 @@ export function OperationsPanel({
                 operation={operation}
                 onKeepFiles={() => onKeepFiles(operation)}
                 disabled={resolving || rescanning}
-                selected={selectedId === operation.id}
-                onSelect={() => toggle(operation.id)}
+                onSelect={() => onSelect(operation.id)}
               />
             ))}
           </ul>
@@ -267,8 +263,7 @@ export function OperationsPanel({
                 operation={operation}
                 onKeepFiles={() => onKeepFiles(operation)}
                 disabled={resolving || rescanning}
-                selected={selectedId === operation.id}
-                onSelect={() => toggle(operation.id)}
+                onSelect={() => onSelect(operation.id)}
               />
             ))}
           </ul>
@@ -276,7 +271,16 @@ export function OperationsPanel({
       ) : unresolved.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('customNodes.operation.empty')}</p>
       ) : null}
-      {selectedId !== null && <OperationDetail operationId={selectedId} logs={logs} />}
+      {selectedId !== null && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) onSelect(null)
+          }}
+        >
+          <OperationDetail operationId={selectedId} logs={logs} />
+        </Dialog>
+      )}
     </section>
   )
 }
