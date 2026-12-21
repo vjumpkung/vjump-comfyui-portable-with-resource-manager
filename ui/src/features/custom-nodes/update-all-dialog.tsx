@@ -496,7 +496,7 @@ export function UpdateAllDialog({
       }}
     >
       <DialogContent
-        className="gap-3 sm:max-w-3xl [@media(max-height:550px)]:gap-1.5 [@media(max-height:550px)]:py-3"
+        className="max-h-[calc(100dvh-2rem)] gap-3 sm:max-w-3xl [@media(max-height:550px)]:gap-1.5 [@media(max-height:550px)]:py-3"
         showCloseButton={stage !== 'preparing'}
       >
         <DialogHeader>
@@ -531,7 +531,6 @@ export function UpdateAllDialog({
         {stage !== 'intro' && (
           <NodeProgressTable
             key={stage}
-            pageSize={stage === 'result' && stopReason ? 3 : 5}
             rows={nodes.map((node) => {
               const entry = entries[node.id] ?? { state: 'pending' }
               const chip = CHIPS[entry.state]

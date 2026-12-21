@@ -86,7 +86,7 @@ export function UpdateProgressDialog({
       }}
     >
       <DialogContent
-        className="gap-4 sm:max-w-2xl"
+        className="max-h-[calc(100dvh-2rem)] gap-4 sm:max-w-2xl"
         showCloseButton={false}
         ref={popup}
         initialFocus={popup}

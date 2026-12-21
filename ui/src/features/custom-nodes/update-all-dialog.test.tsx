@@ -216,7 +216,6 @@ it('reports_preparation_and_commit_results_per_node', async () => {
   expect(
     within(rowOf('detached')).getByText('Update individually with an explicit target.'),
   ).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
   expect(within(rowOf('dirty-git')).getByText('The repository has local changes.')).toBeTruthy()
   expect(within(rowOf('manual')).getByText('Skipped')).toBeTruthy()
   expect(gateway.nodePrepareUpdate).not.toHaveBeenCalledWith(
@@ -238,9 +237,11 @@ it('stops_remaining_groups_for_repair', async () => {
   expect(gateway.nodeUpdateAll).toHaveBeenCalledTimes(1)
   expect(screen.getByText('The run stopped early')).toBeTruthy()
   expect(screen.getByText(/needs repair/)).toBeTruthy()
-  fireEvent.change(screen.getByRole('combobox'), { target: { value: '43' } })
+  const region = screen.getByRole('region', { name: 'Nodes in this group' })
+  expect(region.className).toContain('overflow-y-auto')
+  expect(within(region).getByRole('table').querySelectorAll('tbody tr')).toHaveLength(nodes.length)
+  expect(screen.queryByRole('combobox')).toBeNull()
   expect(within(rowOf(nodes[129].name)).getByText('Not run')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
   expect(within(rowOf(nodes[128].name)).getByText('Not run')).toBeTruthy()
   expect(onSettled).toHaveBeenCalledWith(128)
 })
