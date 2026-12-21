@@ -1,4 +1,5 @@
 import { Check, CircleX, LoaderCircle } from 'lucide-react'
+import { useRef } from 'react'
 
 import { t as translate, useTranslation } from '@/shared/i18n'
 import { Button } from '@/shared/ui/button'
@@ -66,6 +67,8 @@ export function UpdateProgressDialog({
   onClose?: () => void
 }) {
   const { t } = useTranslation()
+  // Focus the popup so a stray key press cannot request cancellation.
+  const popup = useRef<HTMLDivElement>(null)
   const status = result
     ? t(
         result.tone === 'success'
@@ -85,11 +88,8 @@ export function UpdateProgressDialog({
       <DialogContent
         className="gap-4 sm:max-w-2xl"
         showCloseButton={false}
-        onOpenAutoFocus={(event) => {
-          // Keep focus off the cancel button so a stray key press cannot request it.
-          event.preventDefault()
-          if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
-        }}
+        ref={popup}
+        initialFocus={popup}
       >
         <div className="flex min-w-0 items-start gap-3">
           {result?.tone === 'success' ? (
