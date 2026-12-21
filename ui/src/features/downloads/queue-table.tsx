@@ -117,7 +117,9 @@ function Row({
             <Progress
               value={value ?? 0}
               aria-label={t('downloads.progressOf', { filename: label })}
-              className={cn(job.state === 'paused' && '[&>div]:bg-accent')}
+              className={cn(
+                job.state === 'paused' && '[&_[data-slot=progress-indicator]]:bg-accent',
+              )}
             />
             <p className="text-xs text-muted-foreground tabular-nums">
               {job.finalizing ? t('downloads.finalizing') : progressText(job, progress)}
