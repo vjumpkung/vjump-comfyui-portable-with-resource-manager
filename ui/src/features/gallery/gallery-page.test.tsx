@@ -145,14 +145,16 @@ it('switches area, starts at its root and drops the selection', async () => {
   fireEvent.doubleClick(await findTile('renders'))
   await findTile('deep.png')
   await select('deep.png')
-  fireEvent.click(screen.getByRole('radio', { name: 'Output' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Output', pressed: false }))
   expect(await findTile('result.png')).toBeTruthy()
   expect(gateway.galleryList).toHaveBeenLastCalledWith({ area: 'output', path: '' })
   expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull()
   expect(screen.queryByText(/selected/)).toBeNull()
   // Choosing the active area again does not deselect it.
-  fireEvent.click(screen.getByRole('radio', { name: 'Output' }))
-  expect(screen.getByRole('radio', { name: 'Output' }).getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'Output', pressed: true }))
+  expect(
+    screen.getByRole('button', { name: 'Output', pressed: true }).getAttribute('aria-pressed'),
+  ).toBe('true')
 })
 
 it('opens the current folder in the system file manager', async () => {
@@ -315,7 +317,7 @@ it('copies into another area and enters folders with the enter key', async () =>
   await select('cat.png')
   fireEvent.click(screen.getByRole('button', { name: 'Copy to...' }))
   const dialog = await screen.findByRole('dialog')
-  fireEvent.click(within(dialog).getByRole('radio', { name: 'Output' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Output' }))
   const batch = await within(dialog).findByText('batch')
   fireEvent.keyDown(batch, { key: 'Enter' })
   await waitFor(() =>

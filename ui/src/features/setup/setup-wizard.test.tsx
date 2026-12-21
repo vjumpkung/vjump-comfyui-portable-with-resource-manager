@@ -148,7 +148,7 @@ describe('setup wizard', () => {
     })
     mount()
     await toPython()
-    fireEvent.click(screen.getByRole('radio', { name: 'Custom venv' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Custom venv' }))
     fireEvent.change(screen.getByLabelText('Venv folder'), {
       target: { value: 'D:/external' },
     })
@@ -170,7 +170,7 @@ describe('setup wizard', () => {
     next()
     await screen.findByRole('radio', { name: /Python 3.13/ })
     next()
-    fireEvent.click(screen.getByRole('radio', { name: 'Specific tag' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Specific tag' }))
     fireEvent.change(screen.getByLabelText('ComfyUI tag'), {
       target: { value: 'v0.9.0' },
     })
@@ -206,11 +206,11 @@ describe('setup wizard', () => {
     next()
     await screen.findByRole('radio', { name: /Python 3.13/ })
     next()
-    expect(screen.getByRole('radio', { name: 'Latest release' }).getAttribute('aria-checked')).toBe(
-      'true',
-    )
+    expect(
+      screen.getByRole('button', { name: 'Latest release' }).getAttribute('aria-pressed'),
+    ).toBe('true')
     expect(screen.queryByText(/development code, may be less stable/)).toBeNull()
-    fireEvent.click(screen.getByRole('radio', { name: 'Latest commit (master)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Latest commit (master)' }))
     expect(screen.getByText(/development code, may be less stable/)).toBeTruthy()
     expect(screen.getByText(/The checkout tracks origin\/master/)).toBeTruthy()
     expect(screen.queryByLabelText('ComfyUI tag')).toBeNull()
@@ -249,7 +249,7 @@ describe('setup wizard', () => {
     next()
     await screen.findByRole('radio', { name: /Python 3.13/ })
     next()
-    expect(screen.getByRole('radio', { name: 'Specific tag' }).getAttribute('aria-checked')).toBe(
+    expect(screen.getByRole('button', { name: 'Specific tag' }).getAttribute('aria-pressed')).toBe(
       'true',
     )
     expect(screen.getByLabelText('ComfyUI tag')).toHaveProperty('value', 'v0.8.0')

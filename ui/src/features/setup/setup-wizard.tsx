@@ -199,7 +199,7 @@ export function SetupWizard({
       curated.isSuccess &&
       curatedSelection !== null)
   const ready = profileOK && pythonOK && optionsOK && !hardware.isFetching && !profiles.isFetching
-  const changeSource = (kind: string) => {
+  const changeSource = ([kind]: string[]) => {
     if (kind !== 'managed' && kind !== 'customVenv' && kind !== 'customInterpreter') return
     setSource(kind === 'managed' ? { kind } : { kind, path: '' })
     setAdoptedConfirmed(false)
@@ -419,9 +419,8 @@ export function SetupWizard({
               <Field>
                 <FieldLabel>{t('setup.pythonSource')}</FieldLabel>
                 <ToggleGroup
-                  type="single"
                   variant="outline"
-                  value={source.kind}
+                  value={[source.kind]}
                   onValueChange={changeSource}
                   className="flex flex-wrap justify-start"
                 >
@@ -622,10 +621,9 @@ export function SetupWizard({
                   <Field>
                     <FieldLabel>{t('setup.comfySource')}</FieldLabel>
                     <ToggleGroup
-                      type="single"
                       variant="outline"
-                      value={comfySource}
-                      onValueChange={(value) => {
+                      value={[comfySource]}
+                      onValueChange={([value]) => {
                         if (value === 'latest' || value === 'master' || value === 'tag')
                           setComfySource(value)
                       }}

@@ -18,11 +18,10 @@ export function AreaToggle({
   const { t } = useTranslation()
   return (
     <ToggleGroup
-      type="single"
       variant="outline"
       aria-label={t('gallery.area')}
-      value={area}
-      onValueChange={(value) => {
+      value={[area]}
+      onValueChange={([value]) => {
         if (value === 'input' || value === 'output') onChange(value)
       }}
     >

@@ -89,11 +89,10 @@ export function PackageChanges({
             <Field>
               <FieldLabel>{t('environment.changes.operation')}</FieldLabel>
               <ToggleGroup
-                type="single"
                 variant="outline"
-                value={kind}
+                value={[kind]}
                 disabled={pending || maintenanceBusy}
-                onValueChange={(value) => {
+                onValueChange={([value]) => {
                   if (value === 'install' || value === 'upgrade' || value === 'uninstall') {
                     setKind(value)
                     resetPreview()
