@@ -43,8 +43,8 @@ import {
 } from './model'
 import { ReviewDialog } from './review-dialog'
 import { Chip, type ChipVariant } from './status-chips'
-import { linesSince, UpdateLog, UpdateProgressDialog } from './update-progress-dialog'
-import type { NodeLogEntry } from './use-nodes'
+import { UpdateProgressDialog } from './update-progress-dialog'
+import { NodeProgressTable } from './node-progress-table'
 
 /** The cancellation key of a batch execution. */
 export const UPDATE_ALL_KEY = 'update-all'
@@ -166,14 +166,11 @@ function describe(entry: Entry): string | null {
  */
 export function UpdateAllDialog({
   nodes,
-  logs,
   onStopComfy,
   onSettled,
   onClose,
 }: {
   nodes: readonly InstalledNodeDto[]
-  /** The live node log, shown while a reviewed group is applied. */
-  logs: readonly NodeLogEntry[]
   onStopComfy: () => Promise<void>
   /** Backend state may have changed; `updated` counts the nodes updated so far. */
   onSettled: (updated: number) => void
@@ -188,8 +185,6 @@ export function UpdateAllDialog({
   const [stopReason, setStopReason] = useState<string | NodeText | null>(null)
   const [refusal, setRefusal] = useState<ReturnType<typeof ipc> | null>(null)
   const [stoppingComfy, setStoppingComfy] = useState(false)
-  // Set when a group is applied: the newest log entry at that moment. Null: nothing applied yet.
-  const [applied, setApplied] = useState<{ since: NodeLogEntry | null } | null>(null)
   const [cancelRequested, setCancelRequested] = useState(false)
   const alive = useRef(true)
   const stopRequested = useRef(false)
@@ -303,7 +298,6 @@ export function UpdateAllDialog({
   }
 
   async function start(targets: readonly InstalledNodeDto[]) {
-    setApplied(null)
     stopRequested.current = false
     userCancelled.current = false
     setStopReason(null)
@@ -351,7 +345,6 @@ export function UpdateAllDialog({
   }
 
   async function commit(items: CommitInput[]) {
-    setApplied({ since: logs.at(-1) ?? null })
     setCancelRequested(false)
     setApplying(true)
     setRefusal(null)
@@ -481,22 +474,10 @@ export function UpdateAllDialog({
           <UpdateProgressDialog
             title={t('customNodes.updateProgress.batchTitle', { count: plans.length })}
             description={t('customNodes.updateProgress.batchRunning')}
-            logs={logs}
-            since={applied?.since ?? null}
+            nodes={plans}
             cancelRequested={cancelRequested}
             onCancel={requestCancelApply}
-          >
-            <ul
-              aria-label={t('customNodes.updateProgress.nodes')}
-              className="flex max-h-32 flex-col gap-1 overflow-y-auto text-sm"
-            >
-              {plans.map((plan) => (
-                <li key={plan.id} className="min-w-0 [overflow-wrap:anywhere] break-words">
-                  {plan.name}
-                </li>
-              ))}
-            </ul>
-          </UpdateProgressDialog>
+          />
         )}
       </>
     )
@@ -506,7 +487,6 @@ export function UpdateAllDialog({
     total[entry.state] = (total[entry.state] ?? 0) + 1
     return total
   }, {})
-  const appliedLines = applied ? linesSince(logs, applied.since) : []
 
   return (
     <Dialog
@@ -516,14 +496,16 @@ export function UpdateAllDialog({
       }}
     >
       <DialogContent
-        className="max-h-[85vh] overflow-y-auto sm:max-w-2xl"
+        className="gap-3 sm:max-w-3xl [@media(max-height:550px)]:gap-1.5 [@media(max-height:550px)]:py-3"
         showCloseButton={stage !== 'preparing'}
       >
         <DialogHeader>
           <DialogTitle>
             {stage === 'result' ? t('customNodes.batch.results') : t('customNodes.batch.title')}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription
+            className={stage === 'preparing' ? 'line-clamp-2 [overflow-wrap:anywhere]' : undefined}
+          >
             {stage === 'intro' &&
               t(
                 eligibleCount > MAX_BATCH
@@ -536,40 +518,35 @@ export function UpdateAllDialog({
           </DialogDescription>
         </DialogHeader>
         {stage === 'result' && stopReason && (
-          <Alert>
+          <Alert className="py-2">
             <AlertTitle>{t('customNodes.batch.earlyStop')}</AlertTitle>
-            <AlertDescription>{nodeText(stopReason)}</AlertDescription>
+            <AlertDescription
+              className="line-clamp-2 [overflow-wrap:anywhere]"
+              title={nodeText(stopReason)}
+            >
+              {nodeText(stopReason)}
+            </AlertDescription>
           </Alert>
         )}
         {stage !== 'intro' && (
-          <ul
-            aria-label={t('customNodes.batch.results')}
-            className="flex max-h-80 flex-col gap-2 overflow-y-auto"
-          >
-            {nodes.map((node) => {
-              const entry = entries[node.id]
-              if (!entry) return null
+          <NodeProgressTable
+            key={stage}
+            pageSize={stage === 'result' && stopReason ? 3 : 5}
+            rows={nodes.map((node) => {
+              const entry = entries[node.id] ?? { state: 'pending' }
               const chip = CHIPS[entry.state]
-              const note = describe(entry)
-              return (
-                <li key={node.id} className="flex flex-col gap-1 rounded-lg border p-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="min-w-0 font-medium [overflow-wrap:anywhere] break-words">
-                      {node.name}
-                    </span>
-                    <Chip icon={chip.icon} variant={chip.variant} spin={chip.spin}>
-                      {t(chip.labelKey)}
-                    </Chip>
-                  </div>
-                  {note && (
-                    <p className="text-xs [overflow-wrap:anywhere] break-words text-muted-foreground">
-                      {note}
-                    </p>
-                  )}
-                </li>
-              )
+              return {
+                id: node.id,
+                name: node.name,
+                note: describe(entry),
+                status: (
+                  <Chip icon={chip.icon} variant={chip.variant} spin={chip.spin}>
+                    {t(chip.labelKey)}
+                  </Chip>
+                ),
+              }
             })}
-          </ul>
+          />
         )}
         {stage === 'result' && (
           <p className="text-sm text-muted-foreground tabular-nums">
@@ -581,14 +558,6 @@ export function UpdateAllDialog({
               notRun: counts.not_run ?? 0,
             })}
           </p>
-        )}
-        {stage === 'result' && appliedLines.length > 0 && (
-          <div className="flex min-w-0 flex-col gap-2">
-            <h3 className="text-sm font-semibold text-foreground">
-              {t('customNodes.updateProgress.output')}
-            </h3>
-            <UpdateLog lines={appliedLines} />
-          </div>
         )}
         <DialogFooter>
           {stage === 'intro' && (

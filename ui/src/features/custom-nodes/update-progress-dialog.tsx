@@ -1,5 +1,4 @@
 import { Check, CircleX, LoaderCircle } from 'lucide-react'
-import { lazy, Suspense, useMemo, type ReactNode } from 'react'
 
 import { t as translate, useTranslation } from '@/shared/i18n'
 import { Button } from '@/shared/ui/button'
@@ -12,23 +11,13 @@ import {
 } from '@/shared/ui/dialog'
 
 import { nodeText } from './model'
+import { NodeProgressTable } from './node-progress-table'
 import type { FinishedCommit } from './use-node-actions'
-import type { NodeLogEntry } from './use-nodes'
-
-const LogView = lazy(() =>
-  import('@/shared/ui/log-view').then((module) => ({ default: module.LogView })),
-)
-
-/** Lines logged after `since`, the newest entry when Apply was pressed. Node operations are
- * serialized and the review modal blocks other actions, so every later line belongs to this
- * update. A marker evicted from the capped buffer means every remaining line is newer. */
-export function linesSince(logs: readonly NodeLogEntry[], since: NodeLogEntry | null): string[] {
-  return logs.slice(since === null ? 0 : logs.indexOf(since) + 1).map((entry) => entry.line)
-}
 
 /** What a finished update shows in place of the running state. */
 export interface UpdateProgressResult {
   tone: 'success' | 'failure'
+  cancelled?: boolean
   title: string
   message: string
 }
@@ -46,6 +35,7 @@ export function updateResult(finished: FinishedCommit): UpdateProgressResult {
   }
   return {
     tone: 'failure',
+    cancelled: failure.kind === 'cancelled',
     title: translate(
       failure.kind === 'cancelled'
         ? 'customNodes.updateProgress.cancelled'
@@ -56,48 +46,35 @@ export function updateResult(finished: FinishedCommit): UpdateProgressResult {
   }
 }
 
-/** The log viewer loads on demand: it pulls in the terminal emulator. */
-export function UpdateLog({ lines }: { lines: string[] }) {
-  const { t } = useTranslation()
-  return (
-    <Suspense
-      fallback={
-        <p className="text-sm text-muted-foreground">{t('customNodes.operation.loadingLog')}</p>
-      }
-    >
-      <LogView lines={lines} />
-    </Suspense>
-  )
-}
-
-/**
- * A blocking progress dialog stacked on top of the still-mounted review while an update is
- * applied. It cannot be dismissed while running. With a `result` it stays open to show the
- * outcome and the log until the user closes it.
- */
 export function UpdateProgressDialog({
   title,
   description,
-  logs,
-  since,
+  nodes,
+  preparing = false,
   cancelRequested,
   onCancel,
   result,
   onClose,
-  children,
 }: {
   title: string
   description: string
-  logs: readonly NodeLogEntry[]
-  since: NodeLogEntry | null
+  nodes: readonly { id: string; name: string }[]
+  preparing?: boolean
   cancelRequested: boolean
   onCancel: () => void
   result?: UpdateProgressResult | null
   onClose?: () => void
-  children?: ReactNode
 }) {
   const { t } = useTranslation()
-  const lines = useMemo(() => linesSince(logs, since), [logs, since])
+  const status = result
+    ? t(
+        result.tone === 'success'
+          ? 'common.completed'
+          : result.cancelled
+            ? 'common.cancelled'
+            : 'common.failed',
+      )
+    : t(preparing ? 'customNodes.batch.status.preparing' : 'customNodes.batch.status.applying')
   return (
     <Dialog
       open
@@ -106,7 +83,7 @@ export function UpdateProgressDialog({
       }}
     >
       <DialogContent
-        className="max-h-[85vh] overflow-y-auto sm:max-w-3xl"
+        className="gap-4 sm:max-w-2xl"
         showCloseButton={false}
         onOpenAutoFocus={(event) => {
           // Keep focus off the cancel button so a stray key press cannot request it.
@@ -126,8 +103,14 @@ export function UpdateProgressDialog({
             />
           )}
           <div className="min-w-0 space-y-2">
-            <DialogTitle className="[overflow-wrap:anywhere]">{result?.title ?? title}</DialogTitle>
-            <DialogDescription role="status">
+            <DialogTitle className="truncate" title={result?.title ?? title}>
+              {result?.title ?? title}
+            </DialogTitle>
+            <DialogDescription
+              role="status"
+              className="line-clamp-4 [overflow-wrap:anywhere]"
+              title={result?.message}
+            >
               {result
                 ? result.message
                 : cancelRequested
@@ -136,12 +119,7 @@ export function UpdateProgressDialog({
             </DialogDescription>
           </div>
         </div>
-        {children}
-        {lines.length > 0 ? (
-          <UpdateLog lines={lines} />
-        ) : result ? null : (
-          <p className="text-sm text-muted-foreground">{t('customNodes.updateProgress.waiting')}</p>
-        )}
+        <NodeProgressTable rows={nodes.map(({ id, name }) => ({ id, name, status }))} />
         <DialogFooter>
           {/* The keys remount the button: React applies autoFocus only to a newly mounted element. */}
           {result ? (
@@ -150,7 +128,7 @@ export function UpdateProgressDialog({
             </Button>
           ) : (
             <Button key="cancel" variant="outline" disabled={cancelRequested} onClick={onCancel}>
-              {t('customNodes.review.requestCancel')}
+              {t(preparing ? 'customNodes.cancelPreparation' : 'customNodes.review.requestCancel')}
             </Button>
           )}
         </DialogFooter>

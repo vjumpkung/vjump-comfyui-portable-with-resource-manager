@@ -1,4 +1,3 @@
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/shared/ui/dialog'
 import { useQueryClient } from '@tanstack/react-query'
 import { FolderOpen, LoaderCircle, Puzzle, Search, TriangleAlert, Wrench } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -26,6 +25,7 @@ import { InstallDialog, type InstallTarget } from './install-dialog'
 import { InstalledTable } from './installed-table'
 import {
   actionContextLabel,
+  preparationLabel,
   DEFAULT_NODE_FILTERS,
   nodeText,
   filterNodes,
@@ -45,7 +45,7 @@ import { UpdateAllDialog } from './update-all-dialog'
 import { UpdateDialog } from './update-dialog'
 import { UpdateProgressDialog, updateResult } from './update-progress-dialog'
 import { useNodeActions } from './use-node-actions'
-import { refreshNodeState, useNodes, type NodeLogEntry } from './use-nodes'
+import { refreshNodeState, useNodes } from './use-nodes'
 
 export interface CustomNodesPageProps {
   /** An environment setup run holds the maintenance gate. */
@@ -93,7 +93,6 @@ export function CustomNodesPage({
   const [operationId, setOperationId] = useState<string | null>(null)
   const [keepFiles, setKeepFiles] = useState<OperationDto | null>(null)
   const [restart, setRestart] = useState<Restart>({ kind: 'idle' })
-  const [logMarker, setLogMarker] = useState<NodeLogEntry | null>(null)
 
   const list = nodes.data
   const all = useMemo(() => list?.nodes ?? [], [list])
@@ -356,38 +355,22 @@ export function CustomNodesPage({
         )}
 
       {installing && busy ? (
-        <Dialog open>
-          <DialogContent showCloseButton={false}>
-            <div className="flex min-w-0 items-start gap-3">
-              <LoaderCircle
-                className="mt-1 size-5 shrink-0 text-primary motion-safe:animate-spin"
-                aria-hidden="true"
-              />
-              <div className="min-w-0 space-y-2">
-                <DialogTitle className="[overflow-wrap:anywhere]">
-                  {actionContextLabel(busy.context)}
-                </DialogTitle>
-                <DialogDescription role="status">
-                  {actions.cancelRequested
-                    ? t('customNodes.cancelRequested')
-                    : busy.kind === 'prepare'
-                      ? t('customNodes.install.checking')
-                      : t('customNodes.install.verifying')}
-                </DialogDescription>
-              </div>
-            </div>
-            <Button
-              className="justify-self-end"
-              variant="outline"
-              disabled={actions.cancelRequested}
-              onClick={actions.requestCancel}
-            >
-              {busy.kind === 'prepare'
-                ? t('customNodes.cancelPreparation')
-                : t('customNodes.review.requestCancel')}
-            </Button>
-          </DialogContent>
-        </Dialog>
+        <UpdateProgressDialog
+          title={actionContextLabel(busy.context)}
+          description={t(
+            busy.kind === 'prepare'
+              ? 'customNodes.install.checking'
+              : 'customNodes.install.verifying',
+          )}
+          preparing={busy.kind === 'prepare'}
+          nodes={
+            busy.context.kind === 'prepare'
+              ? [{ id: busy.kind, name: preparationLabel(busy.context.preparation) }]
+              : (actions.review ?? [])
+          }
+          cancelRequested={actions.cancelRequested}
+          onCancel={actions.requestCancel}
+        />
       ) : (
         actions.busy && (
           <Alert role="status">
@@ -648,10 +631,7 @@ export function CustomNodesPage({
           plans={actions.review}
           busy={actions.busy?.kind === 'commit'}
           notice={failureNotice || undefined}
-          onCommit={(items) => {
-            setLogMarker(nodes.logs.at(-1) ?? null)
-            void actions.commit(items)
-          }}
+          onCommit={(items) => void actions.commit(items)}
           onClose={() => void actions.discard(actions.review ?? [])}
           onCancel={actions.busy?.kind === 'commit' ? actions.requestCancel : null}
         />
@@ -660,8 +640,11 @@ export function CustomNodesPage({
         <UpdateProgressDialog
           title={t('customNodes.updateProgress.title', { name: reviewed?.name ?? '' })}
           description={t('customNodes.updateProgress.running')}
-          logs={nodes.logs}
-          since={logMarker}
+          nodes={
+            finishedUpdate
+              ? [{ id: finishedUpdate.name, name: finishedUpdate.name }]
+              : (actions.review ?? [])
+          }
           cancelRequested={actions.cancelRequested}
           onCancel={actions.requestCancel}
           result={finishedUpdate && updateResult(finishedUpdate)}
@@ -671,7 +654,6 @@ export function CustomNodesPage({
       {updateAll && (
         <UpdateAllDialog
           nodes={updateAll}
-          logs={nodes.logs}
           onStopComfy={onStopComfy}
           onSettled={(updated) => {
             refreshNodeState(client)

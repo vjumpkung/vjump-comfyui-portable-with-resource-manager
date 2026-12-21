@@ -4,26 +4,12 @@ import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
-  linesSince,
   UpdateProgressDialog,
   updateResult,
   type UpdateProgressResult,
 } from './update-progress-dialog'
 import type { FinishedCommit } from './use-node-actions'
-import type { NodeLogEntry } from './use-nodes'
-
 configure({ asyncUtilTimeout: 5000 })
-
-vi.mock('@/shared/ui/log-view', () => ({
-  LogView: ({ lines }: { lines: string[] }) => <pre data-testid="log">{lines.join('\n')}</pre>,
-}))
-
-const entry = (sequence: number, line: string): NodeLogEntry => ({
-  epoch: 'epoch-1',
-  sequence,
-  operationId: 'op-1',
-  line,
-})
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -40,26 +26,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('linesSince', () => {
-  const logs = [entry(1, 'one'), entry(2, 'two'), entry(3, 'three')]
-
-  it('returns every line without a marker', () => {
-    expect(linesSince(logs, null)).toEqual(['one', 'two', 'three'])
-  })
-
-  it('returns only the lines after the marker', () => {
-    expect(linesSince(logs, logs[0])).toEqual(['two', 'three'])
-  })
-
-  it('returns every line when the marker was evicted from the buffer', () => {
-    expect(linesSince(logs, entry(0, 'evicted'))).toEqual(['one', 'two', 'three'])
-  })
-
-  it('returns nothing when the marker is the newest entry', () => {
-    expect(linesSince(logs, logs[2])).toEqual([])
-  })
-})
-
 type Props = ComponentProps<typeof UpdateProgressDialog>
 
 function mount(overrides: Partial<Props> = {}) {
@@ -68,8 +34,7 @@ function mount(overrides: Partial<Props> = {}) {
   const props: Props = {
     title: 'Updating Pack',
     description: 'Applying the update.',
-    logs: [],
-    since: null,
+    nodes: [{ id: 'pack', name: 'Pack' }],
     cancelRequested: false,
     onCancel,
     onClose,
@@ -125,6 +90,7 @@ describe('updateResult', () => {
       updateResult(failedCommit('dependencies', 'Installing the dependencies failed.')),
     ).toEqual({
       tone: 'failure',
+      cancelled: false,
       title: 'Update failed: Pack',
       message: 'Installing the dependencies failed. Close this dialog to see what to do next.',
     })
@@ -147,26 +113,13 @@ const finished: UpdateProgressResult = {
 }
 
 describe('UpdateProgressDialog', () => {
-  it('waits for output until a line arrives after the marker', () => {
-    const earlier = entry(1, 'earlier')
-    mount({ logs: [earlier], since: earlier })
-    expect(screen.getByText('Waiting for output…')).toBeTruthy()
-    expect(screen.queryByTestId('log')).toBeNull()
-  })
-
-  it('shows the title, the status and the children', () => {
-    mount({ children: <p>Group of nodes</p> })
+  it('shows the node and status without a log pane', () => {
+    mount()
     const dialog = screen.getByRole('dialog', { name: 'Updating Pack' })
-    expect(dialog.textContent).toContain('Applying the update.')
+    expect(dialog.className).not.toContain('overflow-y-auto')
     expect(screen.getByRole('status').textContent).toBe('Applying the update.')
-    expect(screen.getByText('Group of nodes')).toBeTruthy()
-  })
-
-  it('shows only the lines logged after the marker', async () => {
-    const earlier = entry(1, 'earlier')
-    mount({ logs: [earlier, entry(2, 'later'), entry(3, 'newest')], since: earlier })
-    expect((await screen.findByTestId('log')).textContent).toBe('later\nnewest')
-    expect(screen.queryByText('Waiting for output…')).toBeNull()
+    expect(screen.getByRole('rowheader').textContent).toBe('Pack')
+    expect(screen.getByRole('cell').textContent).toBe('Applying')
   })
 
   it('takes the focus itself instead of the cancel button', async () => {
@@ -184,26 +137,18 @@ describe('UpdateProgressDialog', () => {
   })
 
   it('shows the result in place of the running state and moves the focus to Close', async () => {
-    const line = entry(1, 'Successfully installed pack')
-    const { update } = mount({ logs: [line] })
+    const { update } = mount()
     expect(screen.getByRole('button', { name: 'Request cancellation' })).toBeTruthy()
-    update({ logs: [line], result: finished })
+    update({ result: finished })
     const dialog = screen.getByRole('dialog', { name: 'Updated Pack' })
     expect(screen.getByRole('status').textContent).toBe('The update was applied and verified.')
     expect(screen.queryByRole('button', { name: 'Request cancellation' })).toBeNull()
     expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(1)
-    // The log of the finished update stays visible.
-    expect((await screen.findByTestId('log')).textContent).toBe('Successfully installed pack')
+    expect(screen.getByRole('cell').textContent).toBe('Completed')
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' })),
     )
     expect(dialog.contains(document.activeElement)).toBe(true)
-  })
-
-  it('shows no waiting text when a finished update logged nothing', () => {
-    mount({ result: finished })
-    expect(screen.queryByText('Waiting for output…')).toBeNull()
-    expect(screen.queryByTestId('log')).toBeNull()
   })
 
   it('closes from the Close button once finished', () => {

@@ -484,6 +484,7 @@ it('cancel_uses_request_plan_and_batch_keys', async () => {
   expect(within(screen.getByRole('dialog')).getByRole('status').textContent).toMatch(
     /Cancellation requested/,
   )
+  expect(screen.getByRole('rowheader', { name: 'pack' })).toBeTruthy()
   commit.resolve(outcome())
   await screen.findByText('Installed pack.')
   second.unmount()
@@ -539,7 +540,7 @@ function nodeEvents() {
   }
 }
 
-it('shows_the_live_log_of_a_single_update_in_a_blocking_progress_dialog', async () => {
+it('shows_a_single_update_table_in_a_blocking_progress_dialog', async () => {
   const events = nodeEvents()
   const commit = deferred<NodeOutcomeDto>()
   vi.mocked(gateway.nodeCommit).mockReturnValueOnce(commit.promise)
@@ -551,31 +552,22 @@ it('shows_the_live_log_of_a_single_update_in_a_blocking_progress_dialog', async 
   fireEvent.click(button('Apply reviewed plans'))
 
   const progress = await screen.findByRole('dialog', { name: /Updating ComfyUI-Example/ })
-  expect(within(progress).getByText('Waiting for output…')).toBeTruthy()
-  expect(within(progress).queryByTestId('log')).toBeNull()
   events.log(2, 'Collecting numpy')
-  expect((await within(progress).findByTestId('log')).textContent).toBe('Collecting numpy')
-  events.log(3, 'Installing collected packages')
-  await waitFor(() =>
-    expect(within(progress).getByTestId('log').textContent).toBe(
-      'Collecting numpy\nInstalling collected packages',
-    ),
-  )
+  expect(within(progress).getByRole('rowheader').textContent).toBe('ComfyUI-Example')
+  expect(within(progress).queryByTestId('log')).toBeNull()
 
   fireEvent.click(within(progress).getByRole('button', { name: 'Request cancellation' }))
   expect(gateway.nodeCancel).toHaveBeenCalledExactlyOnceWith('plan-u')
   expect(within(progress).getByRole('status').textContent).toMatch(/Cancellation requested/)
 
   commit.resolve(outcome())
-  // The same dialog stays open and shows the outcome and the final log.
+  // The same dialog stays open and shows the outcome without log details.
   const finished = await screen.findByRole('dialog', { name: 'Updated ComfyUI-Example' })
   expect(finished).toBe(progress)
   expect(within(finished).getByRole('status').textContent).toBe(
     'The update was applied and verified.',
   )
-  expect(within(finished).getByTestId('log').textContent).toBe(
-    'Collecting numpy\nInstalling collected packages',
-  )
+  expect(within(finished).queryByTestId('log')).toBeNull()
   expect(within(finished).queryByRole('button', { name: 'Request cancellation' })).toBeNull()
 
   fireEvent.click(within(finished).getByRole('button', { name: 'Close' }))
@@ -584,7 +576,7 @@ it('shows_the_live_log_of_a_single_update_in_a_blocking_progress_dialog', async 
   expect(screen.getByRole('button', { name: 'Restart ComfyUI' })).toBeTruthy()
 })
 
-it('keeps_the_progress_dialog_open_with_the_failure_and_the_log_of_a_failed_update', async () => {
+it('keeps_the_progress_dialog_open_with_the_failure_without_log_details', async () => {
   const events = nodeEvents()
   const commit = deferred<NodeOutcomeDto>()
   vi.mocked(gateway.nodeCommit).mockReturnValueOnce(commit.promise)
@@ -594,7 +586,7 @@ it('keeps_the_progress_dialog_open_with_the_failure_and_the_log_of_a_failed_upda
   fireEvent.click(button('Apply reviewed plans'))
   const progress = await screen.findByRole('dialog', { name: /Updating ComfyUI-Example/ })
   events.log(1, 'ERROR: pip failed')
-  await within(progress).findByTestId('log')
+  expect(within(progress).queryByTestId('log')).toBeNull()
 
   commit.reject(
     new IpcClientError('node_dependencies_failed', 'Installing the dependencies failed.'),
@@ -604,7 +596,7 @@ it('keeps_the_progress_dialog_open_with_the_failure_and_the_log_of_a_failed_upda
   const status = within(failed).getByRole('status').textContent
   expect(status).toContain('Installing the dependencies failed.')
   expect(status).toContain('Close this dialog to see what to do next.')
-  expect(within(failed).getByTestId('log').textContent).toBe('ERROR: pip failed')
+  expect(within(failed).queryByTestId('log')).toBeNull()
 
   fireEvent.click(within(failed).getByRole('button', { name: 'Close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
