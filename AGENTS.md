@@ -39,6 +39,8 @@ Use rustfmt, four-space Rust indentation, and `snake_case` modules/functions. Pr
 
 **Always run `pnpm -C ui format` after editing anything under `ui/`**, before running checks or committing. Do this even if an editor or agent hook formats on save, because shell edits and generators such as `shadcn add` bypass those hooks. `ui/.prettierignore` already excludes the generated `bindings.ts`.
 
+For dropdowns, use `OptionsSelect` from `@/shared/ui/options-select` for simple option lists or compose the shared `Select` components from `@/shared/ui/select` for custom layouts. Do not use native HTML `<select>` elements.
+
 ## Testing Guidelines
 
 Keep Rust unit tests beside modules or in `tests.rs`; integration tests belong in each crate's `tests/`. Colocate Vitest/React Testing Library tests as `*.test.ts` or `*.test.tsx`. Line coverage targets: domain ≥90%, application ≥80%, measured with `cargo llvm-cov`. Ignored real setup tests require explicit execution, downloads, and NVIDIA hardware (or a CPU testing profile via `VJ_REAL_PROFILE`).
