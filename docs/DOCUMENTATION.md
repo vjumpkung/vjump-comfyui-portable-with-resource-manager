@@ -278,7 +278,7 @@ Start is refused with `node_recovery_required` ("interrupted custom-node work mu
 
 ### Logs
 
-Live logs stream into the page with secrets redacted. You can clear the view. Each ComfyUI session also writes a log file under `data/logs/` (see [Data and privacy](#12-data-and-privacy)).
+Live logs stream into the page with secrets redacted, and progress bars update in place as soon as ComfyUI writes them. You can clear the view. Each ComfyUI session also writes a log file under `data/logs/` (see [Data and privacy](#12-data-and-privacy)).
 
 ### Launch options
 
