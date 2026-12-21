@@ -245,7 +245,7 @@ it.each(['wizard', 'shell'] as const)(
     )
     await waitFor(() => expect(getLanguage()).toBe('th'))
     if (route === 'wizard') {
-      expect(screen.getByLabelText('ภาษา')).toBeTruthy()
+      expect(await screen.findByLabelText('ภาษา')).toBeTruthy()
       expect(screen.getByText('1. โฟลเดอร์ติดตั้ง')).toBeTruthy()
     } else {
       expect(screen.getByText('Normal application shell')).toBeTruthy()

@@ -35,7 +35,14 @@ export function OptionsSelect<T extends string>({
   'aria-describedby': ariaDescribedBy,
 }: OptionsSelectProps<T>) {
   return (
-    <Select value={value} onValueChange={(next) => onValueChange(next as T)} disabled={disabled}>
+    <Select<T>
+      items={options}
+      value={value === '' ? null : value}
+      onValueChange={(next) => {
+        if (next !== null) onValueChange(next)
+      }}
+      disabled={disabled}
+    >
       <SelectTrigger
         id={id}
         size={size}
