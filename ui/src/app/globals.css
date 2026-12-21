@@ -153,10 +153,32 @@
 @layer base {
   * {
     @apply border-border;
+    /* Reset on every element so nested scrollers stay hidden when a parent scrolls. */
+    scrollbar-color: transparent transparent;
+    scrollbar-width: thin;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :where(html, textarea, .overflow-auto, .overflow-x-auto, .overflow-y-auto):not(
+      [data-scrolling]
+    ) {
+      transition: scrollbar-color 150ms ease-out;
+    }
+  }
+  [data-scrolling] {
+    scrollbar-color: var(--input) transparent;
+  }
+  @supports not (scrollbar-color: transparent transparent) {
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    [data-scrolling]::-webkit-scrollbar-thumb {
+      background: var(--input);
+      border-radius: 999px;
+    }
   }
   html {
     @apply font-sans;
-    scrollbar-color: var(--border) transparent;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }

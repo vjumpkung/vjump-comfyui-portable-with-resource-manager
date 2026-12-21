@@ -21,6 +21,7 @@ import { Button } from '@/shared/ui/button'
 import { ErrorNotice } from '@/shared/ui/feedback'
 import { Skeleton } from '@/shared/ui/skeleton'
 
+import { installAutoHideScrollbars } from './auto-hide-scrollbars'
 import { AppShell } from './shell/app-shell'
 import { ThemeToggle } from './shell/theme-toggle'
 
@@ -277,6 +278,8 @@ function LanguageSync() {
 }
 
 export function App() {
+  useEffect(installAutoHideScrollbars, [])
+
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>

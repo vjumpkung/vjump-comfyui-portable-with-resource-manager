@@ -96,6 +96,28 @@ it('shows progress, speed and ETA and pauses a running job', async () => {
   await waitFor(() => expect(gateway.dlPause).toHaveBeenCalledWith('job-1'))
 })
 
+it('keeps full download details available when long values are clipped', async () => {
+  const filename = 'x'.repeat(230) + '.safetensors'
+  const relativePath = 'checkpoints/' + filename
+  const label = 'https://example.com/' + 'a'.repeat(1000)
+  const message = 'Could not download ' + label
+  mount()
+  await snapshot([
+    job({
+      state: 'failed',
+      destination: { ...job().destination, filename, relativePath },
+      label,
+      error: { code: 'network', message },
+    }),
+  ])
+
+  expect((await screen.findByRole('table')).classList.contains('table-fixed')).toBe(true)
+  for (const text of [filename, relativePath, label, message]) {
+    expect(screen.getByTitle(text).textContent).toBe(text)
+  }
+  expect(screen.getByRole('button', { name: 'Retry ' + filename })).toBeTruthy()
+})
+
 it('warns that resuming a tool-driven job restarts from 0%', async () => {
   vi.mocked(gateway.dlResume).mockResolvedValue(job({ state: 'queued' }))
   mount()

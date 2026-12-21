@@ -91,12 +91,17 @@ function Row({
       className="focus-inset focus-visible:bg-muted"
       style={{ height: ROW_HEIGHT }}
     >
-      <TableCell className="max-w-64 align-top whitespace-normal">
-        <p className="text-sm font-semibold [overflow-wrap:anywhere] break-words">{label}</p>
-        <p className="font-mono text-xs [overflow-wrap:anywhere] break-words text-muted-foreground">
+      <TableCell className="align-top">
+        <p className="truncate text-sm font-semibold" title={label}>
+          {label}
+        </p>
+        <p
+          className="truncate font-mono text-xs text-muted-foreground"
+          title={job.destination.relativePath}
+        >
           {job.destination.relativePath}
         </p>
-        <p className="font-mono text-xs [overflow-wrap:anywhere] break-words text-muted-foreground">
+        <p className="truncate font-mono text-xs text-muted-foreground" title={job.label}>
           {job.label}
         </p>
       </TableCell>
@@ -106,7 +111,7 @@ function Row({
           {job.state === 'completed' ? <IntegrityChip verified={job.verified} /> : null}
         </div>
       </TableCell>
-      <TableCell className="min-w-48 align-top whitespace-normal">
+      <TableCell className="py-2 align-top wrap-anywhere whitespace-normal">
         {showBar ? (
           <div className="flex flex-col gap-1">
             <Progress
@@ -126,7 +131,9 @@ function Row({
         ) : null}
         {job.error && job.state !== 'completed' ? (
           <div className="flex flex-col items-start gap-1">
-            <p className="text-xs text-destructive-ink">{job.error.message}</p>
+            <p className="line-clamp-2 text-xs text-destructive-ink" title={job.error.message}>
+              {job.error.message}
+            </p>
             {CREDENTIAL_CODES.includes(job.error.code) ? (
               <Button variant="outline" size="sm" onClick={onOpenSettings}>
                 {t('common.openSettings')}
@@ -139,7 +146,7 @@ function Row({
         ) : null}
       </TableCell>
       <TableCell className="align-top">
-        <div className="flex items-center justify-end gap-1">
+        <div className="flex flex-wrap items-center justify-end gap-1">
           {['queued', 'resolving', 'downloading'].includes(job.state) ? (
             <Button
               variant="ghost"
@@ -154,7 +161,13 @@ function Row({
           ) : null}
           {job.state === 'paused' ? (
             waitingForDecision ? (
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => onResolve(job)}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="px-2 text-xs"
+                disabled={busy}
+                onClick={() => onResolve(job)}
+              >
                 {t('downloads.resolveConflict')}
               </Button>
             ) : (
@@ -273,7 +286,14 @@ export function QueueTable({ jobs, progress, onOpenSettings }: Props) {
           if (windowed) setScrollTop(event.currentTarget.scrollTop)
         }}
       >
-        <Table bare>
+        <Table bare className="min-w-[40rem] table-fixed">
+          {/* Download and Progress share the remaining space regardless of live row content. */}
+          <colgroup>
+            <col />
+            <col className="w-44" />
+            <col />
+            <col className="w-36" />
+          </colgroup>
           <TableHeader>
             <TableRow>
               <TableHead>{t('common.download')}</TableHead>
