@@ -18,6 +18,7 @@ import {
   gateway,
   IpcClientError,
   type BatchOutcomeDto,
+  type NodeEventDto,
   type NodeListDto,
   type NodeOutcomeDto,
   type PlanReviewDto,
@@ -510,6 +511,124 @@ it('cancel_uses_request_plan_and_batch_keys', async () => {
     stoppedForRepair: false,
   })
   await screen.findByText('Update results')
+})
+
+/** Prepares an update of the listed node and opens its review. */
+async function prepareUpdate() {
+  vi.mocked(gateway.nodePrepareUpdate).mockResolvedValue(
+    plan({ kind: 'update', id: 'plan-u', binding: 'binding-u', name: 'ComfyUI-Example' }),
+  )
+  await loaded()
+  fireEvent.click(button('Update'))
+  const prepare = await screen.findByRole<HTMLButtonElement>('button', { name: 'Prepare update' })
+  await waitFor(() => expect(prepare.disabled).toBe(false))
+  fireEvent.click(prepare)
+  await screen.findByText('Review custom node plan')
+}
+
+/** Captures the node event handler so a test can emit log lines the way the backend does. */
+function nodeEvents() {
+  let handler: (event: NodeEventDto) => void = () => undefined
+  vi.mocked(gateway.nodeSubscribe).mockImplementation((next) => {
+    handler = next
+    return Promise.resolve(1)
+  })
+  return {
+    log: (sequence: number, line: string) =>
+      act(() => handler({ kind: 'log', epoch: 'epoch-1', sequence, operationId: 'plan-u', line })),
+  }
+}
+
+it('shows_the_live_log_of_a_single_update_in_a_blocking_progress_dialog', async () => {
+  const events = nodeEvents()
+  const commit = deferred<NodeOutcomeDto>()
+  vi.mocked(gateway.nodeCommit).mockReturnValueOnce(commit.promise)
+  mount()
+  await prepareUpdate()
+  // A line logged before Apply belongs to an earlier operation.
+  events.log(1, 'earlier operation')
+  fireEvent.click(executeBox())
+  fireEvent.click(button('Apply reviewed plans'))
+
+  const progress = await screen.findByRole('dialog', { name: /Updating ComfyUI-Example/ })
+  expect(within(progress).getByText('Waiting for output…')).toBeTruthy()
+  expect(within(progress).queryByTestId('log')).toBeNull()
+  events.log(2, 'Collecting numpy')
+  expect((await within(progress).findByTestId('log')).textContent).toBe('Collecting numpy')
+  events.log(3, 'Installing collected packages')
+  await waitFor(() =>
+    expect(within(progress).getByTestId('log').textContent).toBe(
+      'Collecting numpy\nInstalling collected packages',
+    ),
+  )
+
+  fireEvent.click(within(progress).getByRole('button', { name: 'Request cancellation' }))
+  expect(gateway.nodeCancel).toHaveBeenCalledExactlyOnceWith('plan-u')
+  expect(within(progress).getByRole('status').textContent).toMatch(/Cancellation requested/)
+
+  commit.resolve(outcome())
+  // The same dialog stays open and shows the outcome and the final log.
+  const finished = await screen.findByRole('dialog', { name: 'Updated ComfyUI-Example' })
+  expect(finished).toBe(progress)
+  expect(within(finished).getByRole('status').textContent).toBe(
+    'The update was applied and verified.',
+  )
+  expect(within(finished).getByTestId('log').textContent).toBe(
+    'Collecting numpy\nInstalling collected packages',
+  )
+  expect(within(finished).queryByRole('button', { name: 'Request cancellation' })).toBeNull()
+
+  fireEvent.click(within(finished).getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(await screen.findByText('Updated ComfyUI-Example.')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Restart ComfyUI' })).toBeTruthy()
+})
+
+it('keeps_the_progress_dialog_open_with_the_failure_and_the_log_of_a_failed_update', async () => {
+  const events = nodeEvents()
+  const commit = deferred<NodeOutcomeDto>()
+  vi.mocked(gateway.nodeCommit).mockReturnValueOnce(commit.promise)
+  mount()
+  await prepareUpdate()
+  fireEvent.click(executeBox())
+  fireEvent.click(button('Apply reviewed plans'))
+  const progress = await screen.findByRole('dialog', { name: /Updating ComfyUI-Example/ })
+  events.log(1, 'ERROR: pip failed')
+  await within(progress).findByTestId('log')
+
+  commit.reject(
+    new IpcClientError('node_dependencies_failed', 'Installing the dependencies failed.'),
+  )
+  const failed = await screen.findByRole('dialog', { name: 'Update failed: ComfyUI-Example' })
+  expect(failed).toBe(progress)
+  const status = within(failed).getByRole('status').textContent
+  expect(status).toContain('Installing the dependencies failed.')
+  expect(status).toContain('Close this dialog to see what to do next.')
+  expect(within(failed).getByTestId('log').textContent).toBe('ERROR: pip failed')
+
+  fireEvent.click(within(failed).getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  // The failure is still explained on the page, with its recovery actions.
+  expect(
+    (await screen.findAllByText(/Installing the dependencies failed\./)).length,
+  ).toBeGreaterThan(0)
+})
+
+it('keeps_the_consent_of_the_review_when_an_update_is_refused_before_it_ran', async () => {
+  vi.mocked(gateway.nodeCommit).mockRejectedValueOnce(
+    new IpcClientError('comfyui_running', 'ComfyUI must be stopped before changing custom nodes.'),
+  )
+  mount()
+  await prepareUpdate()
+  fireEvent.click(executeBox())
+  fireEvent.click(button('Apply reviewed plans'))
+  expect(await screen.findByRole('button', { name: 'Stop ComfyUI and retry' })).toBeTruthy()
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: /Updating/ })).toBeNull())
+  // The review stayed mounted underneath, so nothing has to be confirmed again.
+  expect(screen.getByRole('dialog', { name: 'Review custom node plan' })).toBeTruthy()
+  expect(isChecked(executeBox())).toBe(true)
+  expect(button('Apply reviewed plans').disabled).toBe(false)
+  expect(gateway.nodeCommit).toHaveBeenCalledTimes(1)
 })
 
 it('unmount_does_not_cancel_inflight_work', async () => {

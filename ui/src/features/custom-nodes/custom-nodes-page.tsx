@@ -43,8 +43,9 @@ import { ResolveDialog } from './resolve-dialog'
 import { ReviewDialog } from './review-dialog'
 import { UpdateAllDialog } from './update-all-dialog'
 import { UpdateDialog } from './update-dialog'
+import { UpdateProgressDialog, updateResult } from './update-progress-dialog'
 import { useNodeActions } from './use-node-actions'
-import { refreshNodeState, useNodes } from './use-nodes'
+import { refreshNodeState, useNodes, type NodeLogEntry } from './use-nodes'
 
 export interface CustomNodesPageProps {
   /** An environment setup run holds the maintenance gate. */
@@ -92,6 +93,7 @@ export function CustomNodesPage({
   const [operationId, setOperationId] = useState<string | null>(null)
   const [keepFiles, setKeepFiles] = useState<OperationDto | null>(null)
   const [restart, setRestart] = useState<Restart>({ kind: 'idle' })
+  const [logMarker, setLogMarker] = useState<NodeLogEntry | null>(null)
 
   const list = nodes.data
   const all = useMemo(() => list?.nodes ?? [], [list])
@@ -219,6 +221,10 @@ export function CustomNodesPage({
     busy?.kind === 'prepare' && busy.context.kind === 'prepare'
       ? busy.context.preparation.kind === 'git' || busy.context.preparation.kind === 'registry'
       : busy?.kind === 'commit' && actions.review?.[0]?.kind === 'install'
+  const reviewed = actions.review?.[0] ?? null
+  const updating = busy?.kind === 'commit' && reviewed?.kind === 'update'
+  const finishedUpdate =
+    !updating && actions.finishedCommit?.kind === 'update' ? actions.finishedCommit : null
 
   const offerRestart = actions.restartOffered || restart.kind !== 'idle'
 
@@ -642,14 +648,30 @@ export function CustomNodesPage({
           plans={actions.review}
           busy={actions.busy?.kind === 'commit'}
           notice={failureNotice || undefined}
-          onCommit={(items) => void actions.commit(items)}
+          onCommit={(items) => {
+            setLogMarker(nodes.logs.at(-1) ?? null)
+            void actions.commit(items)
+          }}
           onClose={() => void actions.discard(actions.review ?? [])}
           onCancel={actions.busy?.kind === 'commit' ? actions.requestCancel : null}
+        />
+      )}
+      {(updating || finishedUpdate) && (
+        <UpdateProgressDialog
+          title={t('customNodes.updateProgress.title', { name: reviewed?.name ?? '' })}
+          description={t('customNodes.updateProgress.running')}
+          logs={nodes.logs}
+          since={logMarker}
+          cancelRequested={actions.cancelRequested}
+          onCancel={actions.requestCancel}
+          result={finishedUpdate && updateResult(finishedUpdate)}
+          onClose={actions.dismissFinishedCommit}
         />
       )}
       {updateAll && (
         <UpdateAllDialog
           nodes={updateAll}
+          logs={nodes.logs}
           onStopComfy={onStopComfy}
           onSettled={(updated) => {
             refreshNodeState(client)

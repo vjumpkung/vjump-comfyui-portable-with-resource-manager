@@ -46,6 +46,16 @@ export interface ActionNotice {
   cleanupPending: boolean
 }
 
+/** A reviewed commit that ran or whose review was cleared. Refusals before anything ran keep the
+ * review instead and are not recorded. Cleared by the next request or by the page. */
+export interface FinishedCommit {
+  kind: PlanReviewDto['kind']
+  name: string
+  /** Null when the commit succeeded. */
+  failure: ActionFailure | null
+  cleanupPending: boolean
+}
+
 function toError(error: unknown): { code: string; message: string | NodeText } {
   if (error instanceof IpcClientError && error.code === 'node_repository_file') {
     return { code: error.code, message: { key: 'common.repositoryFile' } }
@@ -111,6 +121,7 @@ export function useNodeActions({ stopComfy }: { stopComfy: () => Promise<void> }
   const [review, setReview] = useState<PlanReviewDto[] | null>(null)
   const [failure, setFailure] = useState<ActionFailure | null>(null)
   const [notice, setNotice] = useState<ActionNotice | null>(null)
+  const [finishedCommit, setFinishedCommit] = useState<FinishedCommit | null>(null)
   const [restartOffered, setRestartOffered] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [rescanning, setRescanning] = useState(false)
@@ -151,6 +162,7 @@ export function useNodeActions({ stopComfy }: { stopComfy: () => Promise<void> }
     setBusy(state)
     setFailure(null)
     setNotice(null)
+    setFinishedCommit(null)
     setRestartOffered(false)
     return true
   }
@@ -205,12 +217,26 @@ export function useNodeActions({ stopComfy }: { stopComfy: () => Promise<void> }
       setReview(null)
       preparations.current.delete(plan.id)
       succeed({ key: PLAN_VERB[plan.kind], values: { name: plan.name } }, outcome)
+      setFinishedCommit({
+        kind: plan.kind,
+        name: plan.name,
+        failure: null,
+        cleanupPending: outcome.cleanupPending,
+      })
     } catch (error) {
       const value = fail(error, context, {
         retry: () => commit(items),
         prepare: preparations.current.get(plan.id) ?? null,
       })
-      if (!KEEP_REVIEW.includes(value.kind)) setReview(null)
+      if (!KEEP_REVIEW.includes(value.kind)) {
+        setReview(null)
+        setFinishedCommit({
+          kind: plan.kind,
+          name: plan.name,
+          failure: value,
+          cleanupPending: false,
+        })
+      }
     } finally {
       end()
     }
@@ -337,6 +363,7 @@ export function useNodeActions({ stopComfy }: { stopComfy: () => Promise<void> }
     review,
     failure,
     notice,
+    finishedCommit,
     restartOffered,
     stopping,
     rescanning,
@@ -358,6 +385,7 @@ export function useNodeActions({ stopComfy }: { stopComfy: () => Promise<void> }
     report: fail,
     dismissFailure: () => setFailure(null),
     dismissNotice: () => setNotice(null),
+    dismissFinishedCommit: () => setFinishedCommit(null),
     finishRestartOffer: () => setRestartOffered(false),
     noteResult: (count: number) => {
       setNotice({ message: { count }, cleanupPending: false })

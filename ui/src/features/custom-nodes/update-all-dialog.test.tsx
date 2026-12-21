@@ -22,6 +22,7 @@ import {
 
 import { gitStatus, manyNodes, node, outcome, plan, registryInstalled } from './fixtures'
 import { UpdateAllDialog } from './update-all-dialog'
+import type { NodeLogEntry } from './use-nodes'
 
 // Rendering many rows in jsdom is slow when the whole suite runs in parallel.
 vi.setConfig({ testTimeout: 30_000 })
@@ -35,6 +36,10 @@ vi.mock('@/shared/ipc/gateway', async (importOriginal) => ({
     nodeUpdateAll: vi.fn(),
     nodeCancel: vi.fn(),
   },
+}))
+
+vi.mock('@/shared/ui/log-view', () => ({
+  LogView: ({ lines }: { lines: string[] }) => <pre data-testid="log">{lines.join('\n')}</pre>,
 }))
 
 // The consent rules have their own tests; here the review is a thin stand-in that accepts everything.
@@ -111,15 +116,25 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function mount(nodes: readonly InstalledNodeDto[]) {
-  return render(
+const logEntry = (sequence: number, line: string): NodeLogEntry => ({
+  epoch: 'epoch-1',
+  sequence,
+  operationId: 'update-all',
+  line,
+})
+
+function mount(nodes: readonly InstalledNodeDto[], logs: readonly NodeLogEntry[] = []) {
+  const dialog = (current: readonly NodeLogEntry[]) => (
     <UpdateAllDialog
       nodes={nodes}
+      logs={current}
       onStopComfy={onStopComfy}
       onSettled={onSettled}
       onClose={onClose}
-    />,
+    />
   )
+  const view = render(dialog(logs))
+  return { ...view, setLogs: (next: readonly NodeLogEntry[]) => view.rerender(dialog(next)) }
 }
 
 const start = (count: number) =>
@@ -153,6 +168,9 @@ it('prepares_and_commits_sequentially', async () => {
   expect(items.every((item) => item.executeNodeCode)).toBe(true)
   await screen.findByText('Update results')
   expect(onSettled).toHaveBeenCalledWith(2)
+  // Nothing was logged, so there is no output section.
+  expect(screen.queryByText('Update output')).toBeNull()
+  expect(screen.queryByTestId('log')).toBeNull()
   expect(within(rowOf('a')).getByText('Updated')).toBeTruthy()
   expect(within(rowOf('b')).getByText('Updated')).toBeTruthy()
 })
@@ -345,6 +363,48 @@ it('requests batch cancellation with the update-all key while applying', async (
   })
   await screen.findByText('Update results')
   expect(within(rowOf('a')).getByText('Cancelled')).toBeTruthy()
+})
+
+it('shows a blocking progress dialog with the live log while a group is applied', async () => {
+  const earlier = logEntry(1, 'earlier')
+  const batch = deferred<BatchOutcomeDto>()
+  vi.mocked(gateway.nodeUpdateAll).mockImplementationOnce(() => batch.promise)
+  const view = mount(
+    [registryInstalled({ id: 'a', name: 'a' }), registryInstalled({ id: 'b', name: 'b' })],
+    [earlier],
+  )
+  start(2)
+  await screen.findByText('Review of 2 plans')
+  expect(screen.queryByRole('dialog', { name: 'Updating 2 nodes' })).toBeNull()
+  apply()
+
+  const progress = await screen.findByRole('dialog', { name: 'Updating 2 nodes' })
+  const list = within(progress).getByRole('list', { name: 'Nodes in this group' })
+  expect(
+    within(list)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual(['a', 'b'])
+  // The line logged before Apply belongs to an earlier operation.
+  expect(within(progress).getByText('Waiting for output…')).toBeTruthy()
+  expect(within(progress).queryByTestId('log')).toBeNull()
+  view.setLogs([earlier, logEntry(2, 'later')])
+  expect((await within(progress).findByTestId('log')).textContent).toBe('later')
+
+  fireEvent.click(within(progress).getByRole('button', { name: 'Request cancellation' }))
+  expect(gateway.nodeCancel).toHaveBeenCalledExactlyOnceWith('update-all')
+  expect(
+    within(progress).getByRole<HTMLButtonElement>('button', { name: 'Request cancellation' })
+      .disabled,
+  ).toBe(true)
+  expect(within(progress).getByRole('status').textContent).toMatch(/Cancellation requested/)
+
+  batch.resolve(batchOf(vi.mocked(gateway.nodeUpdateAll).mock.calls[0][0]))
+  await screen.findByText('Update results')
+  expect(screen.queryByRole('dialog', { name: 'Updating 2 nodes' })).toBeNull()
+  // The result keeps the output of the applied group, without the lines logged before Apply.
+  expect(screen.getByRole('heading', { name: 'Update output' })).toBeTruthy()
+  expect((await screen.findByTestId('log')).textContent).toBe('later')
 })
 
 it('keeps the review open when ComfyUI is running and applies nothing', async () => {

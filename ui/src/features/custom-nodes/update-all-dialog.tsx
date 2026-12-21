@@ -43,6 +43,8 @@ import {
 } from './model'
 import { ReviewDialog } from './review-dialog'
 import { Chip, type ChipVariant } from './status-chips'
+import { linesSince, UpdateLog, UpdateProgressDialog } from './update-progress-dialog'
+import type { NodeLogEntry } from './use-nodes'
 
 /** The cancellation key of a batch execution. */
 export const UPDATE_ALL_KEY = 'update-all'
@@ -164,11 +166,14 @@ function describe(entry: Entry): string | null {
  */
 export function UpdateAllDialog({
   nodes,
+  logs,
   onStopComfy,
   onSettled,
   onClose,
 }: {
   nodes: readonly InstalledNodeDto[]
+  /** The live node log, shown while a reviewed group is applied. */
+  logs: readonly NodeLogEntry[]
   onStopComfy: () => Promise<void>
   /** Backend state may have changed; `updated` counts the nodes updated so far. */
   onSettled: (updated: number) => void
@@ -183,6 +188,9 @@ export function UpdateAllDialog({
   const [stopReason, setStopReason] = useState<string | NodeText | null>(null)
   const [refusal, setRefusal] = useState<ReturnType<typeof ipc> | null>(null)
   const [stoppingComfy, setStoppingComfy] = useState(false)
+  // Set when a group is applied: the newest log entry at that moment. Null: nothing applied yet.
+  const [applied, setApplied] = useState<{ since: NodeLogEntry | null } | null>(null)
+  const [cancelRequested, setCancelRequested] = useState(false)
   const alive = useRef(true)
   const stopRequested = useRef(false)
   const userCancelled = useRef(false)
@@ -295,6 +303,7 @@ export function UpdateAllDialog({
   }
 
   async function start(targets: readonly InstalledNodeDto[]) {
+    setApplied(null)
     stopRequested.current = false
     userCancelled.current = false
     setStopReason(null)
@@ -337,10 +346,13 @@ export function UpdateAllDialog({
 
   function requestCancelApply() {
     stopRequested.current = true
+    setCancelRequested(true)
     void gateway.nodeCancel(UPDATE_ALL_KEY).catch(() => undefined)
   }
 
   async function commit(items: CommitInput[]) {
+    setApplied({ since: logs.at(-1) ?? null })
+    setCancelRequested(false)
     setApplying(true)
     setRefusal(null)
     for (const plan of plans) {
@@ -456,14 +468,37 @@ export function UpdateAllDialog({
       </Alert>
     )
     return (
-      <ReviewDialog
-        plans={plans}
-        busy={applying}
-        notice={notice}
-        onCommit={(items) => void commit(items)}
-        onClose={() => void discard()}
-        onCancel={applying ? requestCancelApply : null}
-      />
+      <>
+        <ReviewDialog
+          plans={plans}
+          busy={applying}
+          notice={notice}
+          onCommit={(items) => void commit(items)}
+          onClose={() => void discard()}
+          onCancel={applying ? requestCancelApply : null}
+        />
+        {applying && (
+          <UpdateProgressDialog
+            title={t('customNodes.updateProgress.batchTitle', { count: plans.length })}
+            description={t('customNodes.updateProgress.batchRunning')}
+            logs={logs}
+            since={applied?.since ?? null}
+            cancelRequested={cancelRequested}
+            onCancel={requestCancelApply}
+          >
+            <ul
+              aria-label={t('customNodes.updateProgress.nodes')}
+              className="flex max-h-32 flex-col gap-1 overflow-y-auto text-sm"
+            >
+              {plans.map((plan) => (
+                <li key={plan.id} className="min-w-0 [overflow-wrap:anywhere] break-words">
+                  {plan.name}
+                </li>
+              ))}
+            </ul>
+          </UpdateProgressDialog>
+        )}
+      </>
     )
   }
 
@@ -471,6 +506,7 @@ export function UpdateAllDialog({
     total[entry.state] = (total[entry.state] ?? 0) + 1
     return total
   }, {})
+  const appliedLines = applied ? linesSince(logs, applied.since) : []
 
   return (
     <Dialog
@@ -545,6 +581,14 @@ export function UpdateAllDialog({
               notRun: counts.not_run ?? 0,
             })}
           </p>
+        )}
+        {stage === 'result' && appliedLines.length > 0 && (
+          <div className="flex min-w-0 flex-col gap-2">
+            <h3 className="text-sm font-semibold text-foreground">
+              {t('customNodes.updateProgress.output')}
+            </h3>
+            <UpdateLog lines={appliedLines} />
+          </div>
         )}
         <DialogFooter>
           {stage === 'intro' && (
