@@ -51,7 +51,8 @@ pub trait OwnedRuntimeProcess: Send + Sync {
 }
 pub trait RuntimeProcessObserver: Send + Sync {
     fn spawned(&self, process: Arc<dyn OwnedRuntimeProcess>);
-    /// Raw pipe bytes, before any lossy newline conversion. M2 redacts complete records.
+    /// Raw pipe bytes, before any lossy newline conversion. M2 redacts complete records and emits
+    /// only the stable prefix of a pending one.
     fn chunk(&self, stderr: bool, bytes: &[u8]);
 }
 #[derive(Debug, Clone)]

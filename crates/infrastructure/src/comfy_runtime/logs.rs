@@ -1,5 +1,5 @@
 //! Bounded runtime logs and ordered subscriptions.
-use crate::shared::logging::redact;
+use crate::shared::logging::{redact, stable_prefix_len};
 use application::comfy_runtime::*;
 use async_trait::async_trait;
 use file_rotate::{ContentLimit, FileRotate, compression::Compression, suffix::AppendCount};
@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
 
 const RING_BYTES: usize = 1 << 20;
 const LINE_BYTES: usize = 64 << 10;
+const PARTIAL_BYTES: usize = 4 << 10;
 const QUEUE_EVENTS: usize = 64;
 struct Subscriber {
     sender: mpsc::Sender<RuntimeEvent>,
@@ -178,13 +179,18 @@ impl Drop for Receiver {
     }
 }
 
-/// Per-stream assembler. Nothing is delivered until a complete CR/LF record is available,
-/// so Unicode and secrets fragmented between reads are redacted as one record. Overlong
-/// records are discarded as a whole rather than leaking a secret across a truncation boundary.
+/// Per-stream assembler. A complete CR/LF record is redacted as a whole, so Unicode and secrets
+/// fragmented between reads never leak. The stable prefix of a still-pending record (no possible
+/// secret start, no incomplete escape sequence, valid UTF-8, at most `PARTIAL_BYTES`) is emitted
+/// early so that progress bars, which tqdm draws after a `\r`, show immediately instead of one
+/// update late. Overlong records are discarded as a whole rather than leaking a secret across a
+/// truncation boundary.
 #[derive(Default)]
 struct Decoder {
     bytes: Vec<u8>,
     discarded: bool,
+    /// Redacted start of the current record that has already been emitted.
+    sent: String,
 }
 impl Decoder {
     fn feed(&mut self, bytes: &[u8], mut emit: impl FnMut(String)) {
@@ -194,14 +200,12 @@ impl Decoder {
                     emit(format!("[overlong log record omitted]{}", char::from(byte)));
                 } else {
                     let line = String::from_utf8_lossy(&self.bytes);
-                    emit(format!(
-                        "{}{ending}",
-                        redact(&line),
-                        ending = char::from(byte)
-                    ));
+                    let full = format!("{}{ending}", redact(&line), ending = char::from(byte));
+                    emit(self.unsent(full));
                 }
                 self.bytes.clear();
                 self.discarded = false;
+                self.sent.clear();
             } else if !self.discarded {
                 self.bytes.push(byte);
                 if self.bytes.len() > LINE_BYTES {
@@ -211,15 +215,81 @@ impl Decoder {
             }
         }
     }
+    /// Emits the stable part of the pending record that was not emitted yet.
+    fn flush_partial(&mut self, mut emit: impl FnMut(String)) {
+        if self.discarded || self.bytes.is_empty() || self.bytes.len() > PARTIAL_BYTES {
+            return;
+        }
+        let valid = match std::str::from_utf8(&self.bytes) {
+            Ok(text) => text,
+            Err(error) => {
+                std::str::from_utf8(&self.bytes[..error.valid_up_to()]).unwrap_or_default()
+            }
+        };
+        let redacted = redact(&valid[..flushable_len(valid)]);
+        if redacted.len() > self.sent.len() && redacted.starts_with(self.sent.as_str()) {
+            emit(redacted[self.sent.len()..].to_owned());
+            self.sent = redacted.into_owned();
+        }
+    }
     fn finish(&mut self, mut emit: impl FnMut(String)) {
         if self.discarded {
             emit("[overlong log record omitted]".into());
         } else if !self.bytes.is_empty() {
-            emit(redact(&String::from_utf8_lossy(&self.bytes)).into_owned());
+            let full = redact(&String::from_utf8_lossy(&self.bytes)).into_owned();
+            let rest = self.unsent(full);
+            // A prompt such as "Ready? " may already have been emitted in full.
+            if !rest.is_empty() {
+                emit(rest);
+            }
         }
         self.bytes.clear();
         self.discarded = false;
+        self.sent.clear();
     }
+    /// The part of the finished record's redacted text that has not been emitted yet.
+    fn unsent(&self, full: String) -> String {
+        match full.strip_prefix(self.sent.as_str()) {
+            Some(rest) => rest.to_owned(),
+            // Only possible if a secret is registered while a record is half-emitted: restart on
+            // a new line rather than publish inconsistent text.
+            None => format!("\n{full}"),
+        }
+    }
+}
+/// Length of the longest prefix of `text` that is safe to emit before its record is complete.
+fn flushable_len(text: &str) -> usize {
+    let mut end = text.len();
+    for _ in 0..8 {
+        let next = complete_escape_len(&text[..stable_prefix_len(&text[..end])]);
+        if next == end {
+            return end;
+        }
+        end = next;
+    }
+    0
+}
+/// Length of `text` without a trailing incomplete escape sequence (CSI or OSC).
+fn complete_escape_len(text: &str) -> usize {
+    let mut end = text.len();
+    if let Some(osc) = text.rfind("\x1b]")
+        && !text[osc..].contains('\x07')
+        && !text[osc..].contains("\x1b\\")
+    {
+        end = osc;
+    }
+    if let Some(escape) = text[..end].rfind('\x1b') {
+        let after = &text.as_bytes()[escape + 1..end];
+        let incomplete = match after.first() {
+            None => true,
+            Some(b'[') => after[1..].iter().all(|byte| (0x20..=0x3F).contains(byte)),
+            Some(_) => false,
+        };
+        if incomplete {
+            end = escape;
+        }
+    }
+    end
 }
 struct SessionOutput {
     stdout: Decoder,
@@ -271,11 +341,13 @@ impl SessionLog {
     pub fn chunk(&self, stderr: bool, bytes: &[u8]) {
         let mut out = self.output.lock().unwrap_or_else(|p| p.into_inner());
         let mut records = Vec::new();
-        if stderr {
-            out.stderr.feed(bytes, |text| records.push(text));
+        let decoder = if stderr {
+            &mut out.stderr
         } else {
-            out.stdout.feed(bytes, |text| records.push(text));
-        }
+            &mut out.stdout
+        };
+        decoder.feed(bytes, |text| records.push(text));
+        decoder.flush_partial(|text| records.push(text));
         for record in records {
             self.record(&mut out, &record);
         }
@@ -347,6 +419,7 @@ fn retain(directory: &Path, active: Option<&str>) -> Result<(), RuntimeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use domain::comfy_runtime::{LaunchOptions, Revision};
     #[test]
     fn fragmented_unicode_secrets_and_carriage_returns() {
         let mut decoder = Decoder::default();
@@ -399,5 +472,99 @@ mod tests {
         decoder.feed(&vec![b'x'; LINE_BYTES + 1], |s| out.push_str(&s));
         decoder.feed(b"secret\n", |s| out.push_str(&s));
         assert_eq!(out, "[overlong log record omitted]\n");
+    }
+    #[test]
+    fn progress_bar_is_shown_before_the_next_update() {
+        let directory = tempfile::tempdir().unwrap();
+        let hub = RuntimeLogHub::default();
+        let session = RuntimeSession {
+            id: SessionId::new("session-a").unwrap(),
+            env_id: domain::environment::EnvId::new("env-a").unwrap(),
+            interpreter: PathBuf::from("python"),
+            checkout: directory.path().join("ComfyUI"),
+            revision: Revision {
+                commit: "a".repeat(40),
+                tag: None,
+                branch: None,
+            },
+            options: LaunchOptions::default(),
+            started_at: "2026-10-16T00:00:00Z".into(),
+            identity: None,
+        };
+        let log = SessionLog::open(directory.path(), &session, hub.clone()).unwrap();
+        // tqdm writes `\r` before each bar, so the bar being drawn has no terminator yet.
+        log.chunk(true, b"\r 50%|##   | 1/2 [00:01<00:01]");
+        assert_eq!(
+            hub.last_lines(1),
+            vec![" 50%|##   | 1/2 [00:01<00:01]".to_string()]
+        );
+        log.chunk(true, b"\r100%|#####| 2/2 [00:02<00:00]");
+        assert_eq!(
+            hub.last_lines(1),
+            vec!["100%|#####| 2/2 [00:02<00:00]".to_string()]
+        );
+        log.finish().unwrap();
+    }
+    #[test]
+    fn partial_records_never_publish_what_complete_records_redact() {
+        crate::shared::logging::register_secret("partial-flush-registered-secret");
+        crate::shared::logging::register_secret("spaced partial secret");
+        let corpus = [
+            "ไทย token=verysecret\rprogress\nlast".to_owned(),
+            "Authorization: Basic abc\r\nx".to_owned(),
+            "Bearer xyz;".to_owned(),
+            format!("hf_{} t", "a1B2c3D4e5".repeat(2) + "xyz12"),
+            "hf_short x".to_owned(),
+            "https://user:pa@ss@host/x".to_owned(),
+            "X-Amz-Signature=s&sig=t ".to_owned(),
+            "\x1b[32mgreen\x1b[0m\n".to_owned(),
+            "\x1b[?25hX".to_owned(),
+            "pre partial-flush-registered-secret post\n".to_owned(),
+            "a spaced partial secret b\n".to_owned(),
+        ];
+        for text in &corpus {
+            let mut baseline = String::new();
+            let mut decoder = Decoder::default();
+            for byte in text.as_bytes() {
+                decoder.feed(&[*byte], |s| baseline.push_str(&s));
+            }
+            decoder.finish(|s| baseline.push_str(&s));
+
+            let mut output = String::new();
+            let mut decoder = Decoder::default();
+            for byte in text.as_bytes() {
+                let mut pieces = Vec::new();
+                decoder.feed(&[*byte], |s| pieces.push(s));
+                decoder.flush_partial(|s| pieces.push(s));
+                for piece in pieces {
+                    assert_eq!(complete_escape_len(&piece), piece.len(), "{piece:?}");
+                    output.push_str(&piece);
+                }
+                assert!(
+                    baseline.starts_with(&output),
+                    "{output:?} is not a prefix of {baseline:?}"
+                );
+            }
+            decoder.finish(|s| output.push_str(&s));
+            assert_eq!(output, baseline);
+        }
+    }
+    #[test]
+    fn partial_flush_keeps_prompts_and_holds_possible_secret_starts() {
+        let mut output = String::new();
+        let mut decoder = Decoder::default();
+        decoder.feed(b"Ready? ", |s| output.push_str(&s));
+        decoder.flush_partial(|s| output.push_str(&s));
+        assert_eq!(output, "Ready? ");
+        decoder.finish(|s| output.push_str(&s));
+        assert_eq!(output, "Ready? ");
+
+        let mut output = String::new();
+        let mut decoder = Decoder::default();
+        decoder.feed(b"x hf_abc", |s| output.push_str(&s));
+        decoder.flush_partial(|s| output.push_str(&s));
+        assert_eq!(output, "x ");
+        decoder.finish(|s| output.push_str(&s));
+        assert_eq!(output, "x hf_abc");
     }
 }

@@ -109,6 +109,63 @@ fn redacts_non_aws_signed_url_credentials() {
     );
 }
 
+#[test]
+fn stable_prefix_redacts_like_the_whole_text_and_never_shrinks() {
+    let redactor = Redactor::default();
+    redactor.register_secret("ab cdefgh");
+    redactor.register_secret("https://cdn.test/f?sig=signed");
+    let token = format!("hf_{}", "a1B2c3D4e5".repeat(3));
+    let corpus = [
+        "log ab cdefgh end".to_owned(),
+        "got https://cdn.test/f?sig=signed ok".to_owned(),
+        " 50%|#####     | 1/2 [00:01<00:01]\r".to_owned(),
+        "fetch https://user:pa@ss@host/x now".to_owned(),
+        format!("use {token} now"),
+        "hf_short x token=abc&x=1 Bearer xyz;".to_owned(),
+        "ไทย token=verysecret ไทย ab cdefgh".to_owned(),
+        "Authorization: Basic abc\r\nx".to_owned(),
+    ];
+    for text in &corpus {
+        let whole = redactor.redact(text);
+        let mut previous = 0;
+        for k in (0..=text.len()).filter(|&k| text.is_char_boundary(k)) {
+            let len = redactor.stable_prefix_len(&text[..k]);
+            assert!(len <= k, "{text:?}[..{k}]");
+            assert!(text.is_char_boundary(len), "{text:?}[..{k}]");
+            assert!(
+                whole.starts_with(&*redactor.redact(&text[..len])),
+                "{text:?}[..{k}] -> {len}"
+            );
+            assert!(len >= previous, "{text:?}[..{k}] shrank to {len}");
+            previous = len;
+        }
+    }
+}
+
+#[test]
+fn stable_prefix_holds_back_only_what_could_still_become_a_secret() {
+    let redactor = Redactor::default();
+    redactor.register_secret("ab cdefgh");
+    for (input, expected) in [
+        ("x hf_abc", 2),
+        ("x h", 2),
+        ("see https://user:pa", 12),
+        ("token=abc", 9),
+        ("Bearer abc", 10),
+        // A trailing `h` is held back as a possible `hf_` start, which leaves "ab cdefg", a
+        // proper prefix of the secret, so even the complete secret waits for one more byte.
+        ("ab cdefgh", 0),
+        ("ab cdefgh ", 10),
+        ("ab cdef", 0),
+        (
+            " 50%|##   | 1/2 [00:01<00:01]",
+            " 50%|##   | 1/2 [00:01<00:01]".len(),
+        ),
+    ] {
+        assert_eq!(redactor.stable_prefix_len(input), expected, "{input:?}");
+    }
+}
+
 #[derive(Clone, Default)]
 struct Capture(Arc<Mutex<Vec<u8>>>);
 

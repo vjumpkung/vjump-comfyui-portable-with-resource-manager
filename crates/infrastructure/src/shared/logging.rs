@@ -88,12 +88,12 @@ impl Redactor {
                 index += 1;
             }
         }
-        for (start, _) in input.match_indices("hf_") {
-            let mut end = start + 3;
+        for (start, _) in input.match_indices(HF_TOKEN_PREFIX) {
+            let mut end = start + HF_TOKEN_PREFIX.len();
             while end < bytes.len() && bytes[end].is_ascii_alphanumeric() {
                 end += 1;
             }
-            if end - start - 3 >= 20 {
+            if end - start - HF_TOKEN_PREFIX.len() >= HF_TOKEN_MIN_TAIL {
                 spans.push((start, end));
             }
         }
@@ -102,10 +102,7 @@ impl Redactor {
             let authority_start = start + 3;
             let authority_end = bytes[authority_start..]
                 .iter()
-                .position(|byte| {
-                    byte.is_ascii_whitespace()
-                        || matches!(byte, b'/' | b'?' | b'#' | b'"' | b'\'' | b'<' | b'>')
-                })
+                .position(|&byte| ends_authority(byte))
                 .map_or(bytes.len(), |offset| authority_start + offset);
             if let Some(at) = input[authority_start..authority_end].rfind('@')
                 && at > 0
@@ -137,6 +134,69 @@ impl Redactor {
         output.push_str(&input[cursor..]);
         Cow::Owned(output)
     }
+
+    /// Returns the length of the longest prefix of `input` whose redaction cannot change when
+    /// more bytes are appended, so that prefix can be published before the record is complete.
+    /// Everything that could still grow into a secret (a registered secret, an `hf_` token, a
+    /// URL authority) is held back. Must be kept in step with [`Redactor::redact`].
+    pub fn stable_prefix_len(&self, input: &str) -> usize {
+        let secrets = self
+            .secrets
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut end = input.len();
+        for _ in 0..STABLE_PASSES {
+            let bytes = &input.as_bytes()[..end];
+            let text = &input[..end];
+            let mut cut = if bytes.ends_with(b"hf") {
+                end - 2
+            } else if bytes.ends_with(b"h") {
+                end - 1
+            } else {
+                end
+            };
+            if let Some(start) = text.rfind(HF_TOKEN_PREFIX) {
+                let tail = &bytes[start + HF_TOKEN_PREFIX.len()..];
+                if tail.len() < HF_TOKEN_MIN_TAIL && tail.iter().all(u8::is_ascii_alphanumeric) {
+                    cut = cut.min(start);
+                }
+            }
+            // Only the last `://` can have an unterminated authority: the next one contains `/`.
+            if let Some(start) = text.rfind("://") {
+                let authority_start = start + 3;
+                if authority_start < end
+                    && !bytes[authority_start..].iter().any(|&b| ends_authority(b))
+                {
+                    cut = cut.min(authority_start);
+                }
+            }
+            for secret in secrets.iter().map(String::as_bytes) {
+                let from = end.saturating_sub(secret.len().saturating_sub(1));
+                if let Some(start) = (from..end).find(|&start| secret.starts_with(&bytes[start..]))
+                {
+                    cut = cut.min(start);
+                }
+            }
+            if cut == end {
+                // Every cut lands on an ASCII byte or on the first byte of a secret.
+                debug_assert!(input.is_char_boundary(end));
+                return end;
+            }
+            end = cut;
+        }
+        0
+    }
+}
+
+/// Hugging Face access tokens: `hf_` followed by at least this many alphanumerics.
+const HF_TOKEN_PREFIX: &str = "hf_";
+const HF_TOKEN_MIN_TAIL: usize = 20;
+/// Each cut can expose a new unstable tail, so the search settles in a few passes or gives up.
+const STABLE_PASSES: usize = 8;
+
+/// Bytes that end the authority part of a URL (`https://user:password@host/`).
+fn ends_authority(byte: u8) -> bool {
+    byte.is_ascii_whitespace() || matches!(byte, b'/' | b'?' | b'#' | b'"' | b'\'' | b'<' | b'>')
 }
 
 /// Query parameters (lowercased) that carry a credential or the signature of a presigned URL:
@@ -194,6 +254,10 @@ pub fn register_secret(value: &str) {
 
 pub fn redact(input: &str) -> Cow<'_, str> {
     global_redactor().redact(input)
+}
+
+pub fn stable_prefix_len(input: &str) -> usize {
+    global_redactor().stable_prefix_len(input)
 }
 
 pub struct RedactingMakeWriter<W> {
