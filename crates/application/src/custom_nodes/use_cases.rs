@@ -1,5 +1,8 @@
 use super::*;
-use crate::shared::{CancelToken, ExplorerTarget, MaintenanceLease, Retained, WithNodeLock};
+use crate::shared::{
+    CancelToken, ExplorerTarget, MaintenanceLease, Retained, WithNodeLock, scan_concurrency,
+    try_join_bounded,
+};
 use domain::{custom_nodes::*, environment::EnvState};
 use std::time::Duration;
 
@@ -543,6 +546,9 @@ impl NodeService {
     /// `hash_since` is the start count the caller saw while ComfyUI was verified stopped. Files
     /// are only hashed while no start was recorded since; otherwise ComfyUI may be writing, so a
     /// stored digest is reused for every node whose id and source did not change.
+    ///
+    /// Up to [`scan_concurrency`] nodes are hashed at once: a node whose hashing already began
+    /// when a start is recorded finishes, and nodes not yet started reuse the stored digest.
     async fn observe_held(
         &self,
         lease: &dyn MaintenanceLease,
@@ -550,19 +556,26 @@ impl NodeService {
         hash_since: Option<u64>,
     ) -> Result<(Vec<InstalledNode>, Vec<NodeId>), NodeAppError> {
         let root = self.deps.environment.root.current().root;
-        let observed = self
+        let mut result = self
             .deps
             .files
             .scan(&root, lease.retained(), cancel)
             .await?;
         let old = self.deps.store.nodes().await?;
-        let mut result = Vec::new();
-        for mut node in observed {
-            if cancel.is_cancelled() {
-                return Err(NodeAppError::Cancelled);
-            }
-            super::requirements::merge_observed(&mut node, &old);
-            if !node.conflict {
+        for node in &mut result {
+            super::requirements::merge_observed(node, &old);
+        }
+        let retained = lease.retained();
+        let digests = try_join_bounded(result.len(), scan_concurrency(), |index| {
+            let node = &result[index];
+            let (root, old, retained) = (&root, &old, retained.clone());
+            async move {
+                if cancel.is_cancelled() {
+                    return Err(NodeAppError::Cancelled);
+                }
+                if node.conflict {
+                    return Ok(node.tree_digest.clone());
+                }
                 let stored = if hash_since == Some(self.deps.scans.starts()) {
                     None
                 } else {
@@ -572,20 +585,25 @@ impl NodeService {
                             && !prior.tree_digest.is_empty()
                     })
                 };
-                node.tree_digest = match stored {
-                    Some(prior) => prior.tree_digest.clone(),
+                match stored {
+                    Some(prior) => Ok(prior.tree_digest.clone()),
                     None => {
                         self.deps
                             .files
-                            .observe_digest(&root, &node, lease.retained(), cancel)
-                            .await?
+                            .observe_digest(root, node, retained, cancel)
+                            .await
                     }
-                };
+                }
             }
-            self.project_dependencies(std::slice::from_mut(&mut node))
-                .await?;
-            result.push(node);
+        })
+        .await?;
+        for (node, digest) in result.iter_mut().zip(digests) {
+            node.tree_digest = digest;
         }
+        if cancel.is_cancelled() {
+            return Err(NodeAppError::Cancelled);
+        }
+        self.project_dependencies(&mut result).await?;
         let removed = old
             .into_iter()
             .filter(|stored| !result.iter().any(|node| node.id == stored.id))

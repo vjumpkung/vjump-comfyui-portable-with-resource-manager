@@ -43,6 +43,9 @@ struct FilesState {
     observe_pending: bool,
     observe_token: Option<CancelToken>,
     observe_waker: Option<std::task::Waker>,
+    /// Digest reads that have started and not finished, and the most there were at once.
+    observe_in_flight: usize,
+    observe_peak: usize,
     recover_pause: Option<Arc<ScanControl>>,
     /// Records what this control reports as settling each time `recover` runs.
     settling_probe: Option<Arc<ScanControl>>,
@@ -273,7 +276,12 @@ impl NodeFiles for FakeFiles {
         retained: crate::shared::Retained,
         cancel: &CancelToken,
     ) -> Result<String, NodeAppError> {
-        std::future::poll_fn(|cx| {
+        {
+            let mut state = self.state.lock().unwrap();
+            state.observe_in_flight += 1;
+            state.observe_peak = state.observe_peak.max(state.observe_in_flight);
+        }
+        let observed = std::future::poll_fn(|cx| {
             let mut state = self.state.lock().unwrap();
             state.observe_token = Some(cancel.clone());
             if state.observe_cancel {
@@ -291,7 +299,9 @@ impl NodeFiles for FakeFiles {
             }
             std::task::Poll::Ready(Ok(()))
         })
-        .await?;
+        .await;
+        self.state.lock().unwrap().observe_in_flight -= 1;
+        observed?;
         // Preserve the snapshot/pin audit used by the existing recovery assertions.
         if node.single_file {
             Ok(self.snapshot(root, node, None, retained).await?.digest)
@@ -6798,6 +6808,96 @@ fn a_scan_while_comfyui_may_run_reuses_stored_digests() {
             .any(|(id, _)| id == &stored.id)
     );
 }
+/// `count` manual nodes with distinct ids and names, `node-0` first.
+fn numbered_nodes(count: usize) -> Vec<InstalledNode> {
+    (0..count)
+        .map(|number| {
+            let mut node = manual_node(&format!("node-{number}"));
+            node.id = NodeId::new(format!("n-{number}")).unwrap();
+            node
+        })
+        .collect()
+}
+
+#[test]
+fn rescan_reads_digests_concurrently_up_to_the_limit() {
+    use std::task::{Context, Poll, Waker};
+    let h = Harness::new();
+    let count = crate::shared::scan_concurrency() + 2;
+    {
+        let mut files = h.files.state.lock().unwrap();
+        files.scan = numbered_nodes(count);
+        files.observe_pending = true;
+    }
+    let mut scan = Box::pin(h.service.rescan());
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(scan.as_mut().poll(&mut context).is_pending());
+    assert_eq!(
+        h.files.state.lock().unwrap().observe_in_flight,
+        count.min(crate::shared::scan_concurrency())
+    );
+
+    h.files.state.lock().unwrap().observe_pending = false;
+    let Poll::Ready(result) = scan.as_mut().poll(&mut context) else {
+        panic!("the scan must finish")
+    };
+
+    assert_eq!(result.unwrap().len(), count);
+    let files = h.files.state.lock().unwrap();
+    assert_eq!(
+        files.observe_peak,
+        count.min(crate::shared::scan_concurrency())
+    );
+    assert_eq!(files.observe_in_flight, 0);
+}
+
+#[test]
+fn a_start_during_a_scan_stops_hashing_of_nodes_not_yet_started() {
+    use std::task::{Context, Poll, Waker};
+    let h = Harness::new();
+    let limit = crate::shared::scan_concurrency();
+    let observed = numbered_nodes(limit + 2);
+    for (number, node) in observed.iter().enumerate() {
+        let mut stored = node.clone();
+        stored.tree_digest = format!("tree:stored-{number}");
+        block_on(h.store.save_node(&stored)).unwrap();
+    }
+    {
+        let mut files = h.files.state.lock().unwrap();
+        for (number, node) in observed.iter().enumerate() {
+            files
+                .snapshots
+                .insert(node.name.as_str().into(), format!("tree:read-{number}"));
+        }
+        files.scan = observed.clone();
+        files.observe_pending = true;
+    }
+    let mut scan = Box::pin(h.service.rescan());
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(scan.as_mut().poll(&mut context).is_pending());
+
+    // ComfyUI starts while the first folders are being read.
+    h.service.scans().note_start();
+    h.files.state.lock().unwrap().observe_pending = false;
+    let Poll::Ready(result) = scan.as_mut().poll(&mut context) else {
+        panic!("the scan must finish")
+    };
+
+    let nodes = result.unwrap();
+    assert_eq!(nodes.len(), limit + 2);
+    let files = h.files.state.lock().unwrap();
+    for (number, node) in nodes.iter().enumerate() {
+        let read = number < limit;
+        let source = if read { "read" } else { "stored" };
+        assert_eq!(node.tree_digest, format!("tree:{source}-{number}"));
+        assert_eq!(
+            files.pin_attempts.iter().any(|(id, _)| id == &node.id),
+            read,
+            "node {number}"
+        );
+    }
+}
+
 #[test]
 fn reconcile_failure_inside_rescan_marks_incomplete_and_clears_activity() {
     let h = Harness::new();
