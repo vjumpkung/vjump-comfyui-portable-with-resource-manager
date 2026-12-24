@@ -25,7 +25,7 @@ use crate::{
 use application::{
     custom_nodes::*,
     environment::{Retained, StepContext},
-    shared::{CancelToken, ExplorerTarget},
+    shared::{CancelToken, ExplorerTarget, scan_concurrency, try_join_bounded},
 };
 use async_trait::async_trait;
 use domain::{
@@ -1441,28 +1441,45 @@ impl NodeFiles for LocalNodeFiles {
         let mut nodes = blocking(move || scan::scan(&cn, &enumeration_cancel)).await?;
         if self.git.available(&paths.root.anchored_path()) {
             let hooks = paths.hooks();
-            for node in &mut nodes {
-                if matches!(node.source, NodeSource::Git { .. })
-                    && !node.single_file
-                    && !node.conflict
-                {
+            let eligible: Vec<usize> = (0..nodes.len())
+                .filter(|&index| {
+                    let node = &nodes[index];
+                    matches!(node.source, NodeSource::Git { .. })
+                        && !node.single_file
+                        && !node.conflict
+                })
+                .collect();
+            let dirty = try_join_bounded(eligible.len(), scan_concurrency(), |index| {
+                let node = &nodes[eligible[index]];
+                let (paths, hooks, retained) = (&paths, &hooks, retained.clone());
+                async move {
+                    if cancel.is_cancelled() {
+                        return Err(NodeAppError::Cancelled);
+                    }
+                    // The pins are held until the status command has finished.
                     let entry = paths.location(node);
                     let directory = entry.0.child(&entry.1, false).map_err(filesystem)?;
-                    let git =
-                        self.git
-                            .bound(paths.clone(), vec![directory.clone()], retained.clone())?;
-                    node.dirty = git
+                    let git = self
+                        .git
+                        .bound(paths.clone(), vec![directory.clone()], retained)?;
+                    let dirty = git
                         .is_dirty(
                             &paths.root.anchored_path(),
-                            &hooks,
+                            hooks,
                             &directory.anchored_path(),
                             cancel,
                         )
                         .await;
+                    // A cancelled status reads as unknown, so it must not pass for a result.
                     if cancel.is_cancelled() {
                         return Err(NodeAppError::Cancelled);
                     }
+                    Ok(dirty)
                 }
+            })
+            .await?;
+            for (index, dirty) in eligible.into_iter().zip(dirty) {
+                nodes[index].dirty = dirty;
             }
         }
         Ok(nodes)

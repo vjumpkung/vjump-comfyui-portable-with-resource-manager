@@ -3786,6 +3786,52 @@ async fn existing_node_with_root_native_image_still_scans_and_reports_status() {
 }
 
 #[tokio::test]
+async fn scan_reports_dirty_for_each_git_node_between_other_nodes() {
+    let git = require_git!();
+    let fixture = Fixture::with(Some(git.clone()), node_limits()).await;
+    let repo = |parent: &Path, name: &str| {
+        let repo = Repo::new(parent, &git, name);
+        repo.commit("__init__.py", "NODE_CLASS_MAPPINGS = {}", "one");
+        repo
+    };
+    let manual = |name: &str| {
+        fs::create_dir_all(fixture.cn().join(name)).unwrap();
+        fs::write(fixture.cn().join(name).join("__init__.py"), "x").unwrap();
+    };
+    // Nodes are listed by name, so the manual ones shift every Git node's position.
+    manual("a-manual");
+    let dirty = repo(&fixture.cn(), "b-dirty");
+    fs::write(dirty.dir.join("__init__.py"), "edited").unwrap();
+    manual("c-manual");
+    repo(&fixture.cn(), "d-clean");
+    let disabled = repo(&fixture.disabled(), "e-disabled-dirty");
+    fs::write(disabled.dir.join("untracked.py"), "x").unwrap();
+    repo(&fixture.disabled(), "f-disabled-clean");
+
+    let nodes = fixture
+        .files
+        .scan(&fixture.root, Default::default(), &CancelToken::new())
+        .await
+        .unwrap();
+
+    let found: Vec<_> = nodes
+        .iter()
+        .map(|node| (node.name.as_str(), node.enabled, node.dirty))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("a-manual", true, None),
+            ("b-dirty", true, Some(true)),
+            ("c-manual", true, None),
+            ("d-clean", true, Some(false)),
+            ("e-disabled-dirty", false, Some(true)),
+            ("f-disabled-clean", false, Some(false)),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn git_specs_always_disable_system_and_global_config() {
     let g = git_fixture(locate_git().expect("real Git is required")).await;
     super::git::TEST_SPECS.with(|slot| *slot.borrow_mut() = Some(Vec::new()));
