@@ -739,6 +739,10 @@ async fn the_node_scan_waits_for_the_node_lock_not_for_maintenance_and_never_run
 
     drop(lock);
     tokio::time::timeout(WAIT, waiter).await.unwrap();
+    // The run clears the startup flag first and the refresh flag right after it.
+    tokio::time::timeout(WAIT, nodes.scheduler.wait_for_refresh())
+        .await
+        .unwrap();
     assert!(!nodes.scanning());
     assert!(!nodes.refreshing());
     assert_eq!(nodes.service.list().await.unwrap().len(), 1);
