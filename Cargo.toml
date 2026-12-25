@@ -72,3 +72,12 @@ open = { version = "=5.4.4", features = ["shellexecute-on-windows"] }
 icu_segmenter = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
 zbus = "=5.19.0"
 embed-resource = "=3.0.12"
+
+# Pictures decode about ten times slower without optimisation, which debug builds of the gallery show.
+[profile.dev.package]
+image = { opt-level = 3 }
+png = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+crc32fast = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+image-webp = { opt-level = 3 }
