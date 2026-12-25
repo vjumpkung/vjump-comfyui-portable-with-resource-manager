@@ -7,7 +7,7 @@ import tseslint from 'typescript-eslint'
 
 export default defineConfig([
   // The generated bindings are checked in and verified by the Rust drift test.
-  globalIgnores(['dist', 'src/shared/ipc/bindings.ts']),
+  globalIgnores(['dist', 'dist-viewer', 'src/shared/ipc/bindings.ts']),
   {
     files: ['**/*.{ts,tsx,js}'],
     extends: [js.configs.recommended],

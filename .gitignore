@@ -1,6 +1,7 @@
 /target/
 /ui/node_modules/
 /ui/dist/
+/ui/dist-viewer/
 .ruff_cache/
 *.log
 /crates/desktop/gen/
