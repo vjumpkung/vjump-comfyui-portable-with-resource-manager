@@ -427,7 +427,16 @@ async fn hf_child_exit_closes_all_relay_connections() {
             timeout(Duration::from_secs(1), pending_handshake.read(&mut byte)).await,
             Ok(Ok(0) | Err(_))
         ));
-        assert!(TcpStream::connect(address).await.is_err());
+        // A child of a parallel test can hold an inherited copy of the listener until it
+        // execs, so the port may still accept for a moment after shutdown.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while TcpStream::connect(address).await.is_ok() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the relay port still accepts connections 5 s after shutdown"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 }
 

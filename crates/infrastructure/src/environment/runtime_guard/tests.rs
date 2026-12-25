@@ -664,15 +664,25 @@ async fn a_live_child_of_this_app_is_not_an_environment_user() {
         (PathBuf::from("/bin/sleep"), scripts.join("sleep"), &["953"])
     };
     std::fs::copy(&original, &copy).unwrap();
-    let child = KillOnDrop(
-        std::process::Command::new(&copy)
-            .args(args)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
+    let mut command = std::process::Command::new(&copy);
+    command
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    // A child of a parallel test can hold the fresh copy open for writing until it execs.
+    let busy_until = Instant::now() + Duration::from_secs(5);
+    let child = loop {
+        match command.spawn() {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::ExecutableFileBusy
+                    && Instant::now() < busy_until =>
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            result => break KillOnDrop(result.unwrap()),
+        }
+    };
     let child_pid = child.0.id();
 
     let deadline = Instant::now() + Duration::from_secs(20);

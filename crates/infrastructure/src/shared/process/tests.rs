@@ -474,6 +474,29 @@ async fn unicode_and_spaced_working_directories_and_program_paths_work() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_program_still_open_for_writing_is_retried() {
+    let directory = tempfile::tempdir().unwrap();
+    let program = directory.path().join("sh");
+    std::fs::copy("/bin/sh", &program).unwrap();
+    let writer = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&program)
+        .unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        drop(writer);
+    });
+    let spec = CommandSpec::new(&program)
+        .args(["-c", "echo ran"])
+        .env_vars(base_env());
+    let (result, lines) = run_default(&spec).await;
+    release.join().unwrap();
+    result.unwrap();
+    assert!(lines.contains(&"ran".to_owned()));
+}
+
 #[tokio::test]
 async fn a_timeout_ends_the_command() {
     let sleeper = if cfg!(windows) {

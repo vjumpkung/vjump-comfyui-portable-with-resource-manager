@@ -293,6 +293,11 @@ struct State {
 /// Progress updates (lines ended by a lone carriage return) are forwarded at most this often.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
+/// How long a spawn is retried while the program is "busy". On Unix a child that another thread
+/// spawns inherits every open descriptor until it execs, so a program this app has just written
+/// can stay open for writing for a moment after it was closed.
+const EXECUTABLE_BUSY_TIMEOUT: Duration = Duration::from_secs(2);
+
 struct Collector<'a> {
     sink: &'a dyn LineSink,
     limits: &'a RunLimits,
@@ -573,8 +578,21 @@ async fn run_inner(
         None => default_working_directory().map_err(|error| RunError::Spawn(error.kind()))?,
     };
     command.current_dir(cwd);
-    let (mut child, tree) =
-        platform::spawn(&mut command).map_err(|error| RunError::Spawn(error.kind()))?;
+    let spawn_deadline = Instant::now() + EXECUTABLE_BUSY_TIMEOUT;
+    let (mut child, tree) = loop {
+        match platform::spawn(&mut command) {
+            Err(error)
+                if error.kind() == io::ErrorKind::ExecutableFileBusy
+                    && Instant::now() < spawn_deadline =>
+            {
+                if cancel.is_cancelled() {
+                    return Err(RunError::Cancelled { tail: Vec::new() });
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            result => break result.map_err(|error| RunError::Spawn(error.kind()))?,
+        }
+    };
     let tree = Arc::new(tree);
     let mut cleanup = TreeCleanup {
         tree: tree.clone(),
