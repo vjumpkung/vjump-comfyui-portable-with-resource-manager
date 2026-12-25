@@ -6,35 +6,12 @@ use tauri_plugin_opener::OpenerExt;
 #[cfg(windows)]
 mod save_as;
 
-/// The label of the top-level window that hosts the ComfyUI web UI. No capability
-/// names this label, so it can never invoke app commands.
-pub const COMFYUI_WINDOW: &str = "comfyui";
+pub use presentation::{
+    navigation::{Navigation, browser_url_allowed, navigation},
+    windows::COMFYUI_WINDOW,
+};
 
 struct ComfyOrigin(Arc<RwLock<Url>>);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Navigation {
-    Embedded,
-    Browser,
-    Denied,
-}
-
-pub fn browser_url_allowed(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https")
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.host_str().is_some()
-}
-
-pub fn navigation(origin: &Url, target: &Url) -> Navigation {
-    if !browser_url_allowed(target) {
-        Navigation::Denied
-    } else if target.origin() == origin.origin() {
-        Navigation::Embedded
-    } else {
-        Navigation::Browser
-    }
-}
 
 pub fn open_in_browser<R: Runtime>(app: &tauri::AppHandle<R>, url: Url) {
     if browser_url_allowed(&url) {

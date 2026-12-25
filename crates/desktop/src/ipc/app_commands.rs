@@ -1,36 +1,19 @@
-//! Application-level commands: signed self-update and diagnostics. Plugin access stays on the
-//! Rust side; no capability grants the updater or clipboard plugin commands to a webview.
+//! The IPC commands for self-update and diagnostics. The bodies are in `presentation::commands::app`.
 
-use std::sync::Arc;
-
-use application::settings::updates::{UpdateProgress, UpdateProgressSink};
+use presentation::commands::app;
 use tauri::{State, ipc::Channel};
 
 use super::{
     app_dto::{CopyDiagnosticsDto, UpdateOfferDto, UpdateProgressDto, UpdateStatusDto},
+    channel::sink,
     error::IpcError,
 };
-use crate::{
-    diagnostics::{collect_report, copy_report},
-    state::AppState,
-};
-
-/// Forwards progress to the UI. A channel the UI has lost drops events: the installation goes on.
-struct ChannelSink(Channel<UpdateProgressDto>);
-
-impl UpdateProgressSink for ChannelSink {
-    fn report(&self, progress: UpdateProgress) {
-        let _ = self.0.send(UpdateProgressDto::from(progress));
-    }
-}
+use crate::state::AppState;
 
 #[tauri::command]
 #[specta::specta]
 pub async fn app_update_status(state: State<'_, AppState>) -> Result<UpdateStatusDto, IpcError> {
-    Ok(UpdateStatusDto {
-        configured: state.updater().configured(),
-        current_version: env!("CARGO_PKG_VERSION").to_owned(),
-    })
+    app::app_update_status(&state).await
 }
 
 /// Looks for a newer signed release. The offer it returns replaces every earlier one.
@@ -39,8 +22,7 @@ pub async fn app_update_status(state: State<'_, AppState>) -> Result<UpdateStatu
 pub async fn app_update_check(
     state: State<'_, AppState>,
 ) -> Result<Option<UpdateOfferDto>, IpcError> {
-    let offer = state.updater().check().await?;
-    Ok(offer.map(UpdateOfferDto::from))
+    app::app_update_check(&state).await
 }
 
 /// Installs the release the user reviewed, named by the `update_id` of its offer. Success means
@@ -52,17 +34,7 @@ pub async fn app_update_install(
     update_id: String,
     on_event: Channel<UpdateProgressDto>,
 ) -> Result<(), IpcError> {
-    let services = state.services()?;
-    let updater = state.updater();
-    services
-        .install_update
-        .execute(
-            updater.as_ref(),
-            &update_id,
-            Arc::new(ChannelSink(on_event)),
-        )
-        .await?;
-    Ok(())
+    app::app_update_install(&state, update_id, sink(on_event)).await
 }
 
 /// Collects the redacted report, puts it on the clipboard and returns it, so the UI can
@@ -72,10 +44,5 @@ pub async fn app_update_install(
 pub async fn app_copy_diagnostics(
     state: State<'_, AppState>,
 ) -> Result<CopyDiagnosticsDto, IpcError> {
-    let text = collect_report(&state).await;
-    let outcome = copy_report(state.clipboard(), text).await;
-    Ok(CopyDiagnosticsDto {
-        text: outcome.text,
-        copied: outcome.copied,
-    })
+    app::app_copy_diagnostics(&state).await
 }

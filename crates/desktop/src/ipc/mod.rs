@@ -1,18 +1,14 @@
 pub mod app_commands;
-pub mod app_dto;
 pub mod bindings;
+mod channel;
 pub mod comfy_commands;
-pub mod comfy_dto;
 pub mod commands;
 pub mod download_commands;
-pub mod download_dto;
-pub mod dto;
 pub mod env_commands;
-pub mod env_dto;
-pub mod error;
 pub mod gallery_commands;
-pub mod gallery_dto;
 pub mod library_commands;
-pub mod library_dto;
 pub mod node_commands;
-pub mod node_dto;
+
+pub use presentation::ipc::{
+    app_dto, comfy_dto, download_dto, dto, env_dto, error, gallery_dto, library_dto, node_dto,
+};

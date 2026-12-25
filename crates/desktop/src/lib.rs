@@ -4,8 +4,6 @@ pub mod diagnostics;
 pub mod gallery_protocol;
 pub mod ipc;
 pub mod picker;
-mod startup;
-pub mod state;
 pub mod updates;
 
 #[cfg(all(test, target_os = "windows", target_env = "msvc"))]
@@ -15,36 +13,20 @@ unsafe extern "C" {}
 use std::sync::{Arc, Mutex, OnceLock};
 
 use infrastructure::shared::{clock::RandomIds, logging, paths::resolve_root};
+use presentation::{
+    runtime::{self, WORKER_STACK_BYTES},
+    startup,
+};
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 
+pub use presentation::state;
+pub use presentation::windows::MANAGER_WINDOW;
 pub use state::{AppState, RecoveryInfo, Services};
-
-/// The label of the only window that receives the manager capability.
-pub const MANAGER_WINDOW: &str = "manager";
-
-pub(crate) const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
-
-pub(crate) fn async_runtime_builder() -> tokio::runtime::Builder {
-    let mut builder = tokio::runtime::Builder::new_multi_thread();
-    builder.enable_all().thread_stack_size(WORKER_STACK_BYTES);
-    builder
-}
-
-fn install_async_runtime() {
-    // Never dropped: tauri::async_runtime::set takes only a Handle.
-    static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-    let runtime = RUNTIME.get_or_init(|| {
-        async_runtime_builder()
-            .build()
-            .expect("the async runtime could not start")
-    });
-    tauri::async_runtime::set(runtime.handle().clone());
-}
 
 pub fn run() {
     // Worker threads run node rescans; debug builds need more than tokio's 2 MiB default. This
     // must come first: anything touching tauri::async_runtime would create the default runtime.
-    install_async_runtime();
+    tauri::async_runtime::set(runtime::handle().clone());
     // Before any worker starts. A failure does not stop the app: every tool launch repeats the
     // initialization and is refused for as long as it fails.
     let _ = infrastructure::shared::process::initialize_tool_policy();
@@ -75,7 +57,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("gallery", gallery_protocol::handle);
     // The signed updater exists only in builds that carry both the public key and the HTTPS
     // endpoint. Without them nothing is registered and the update commands refuse.
-    let updater_config = updates::UpdaterBuildConfig::from_build_env();
+    let updater_config = updates::from_build_env();
     if updater_config.is_some() {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }

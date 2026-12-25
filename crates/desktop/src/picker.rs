@@ -10,12 +10,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::MANAGER_WINDOW;
 
-#[async_trait]
-pub trait FilePicker: Send + Sync {
-    async fn pick_folder(&self, title: Option<String>) -> Option<PathBuf>;
-    /// `extensions` are file extensions without the dot; an empty list shows every file.
-    async fn pick_file(&self, title: Option<String>, extensions: Vec<String>) -> Option<PathBuf>;
-}
+pub use presentation::picker::FilePicker;
 
 /// The production picker, backed by `tauri-plugin-dialog`.
 pub struct DialogPicker<R: Runtime> {
