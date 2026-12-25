@@ -810,8 +810,8 @@ Custom-node scans are not under the gate. They share a node lock with node opera
 ## 14. Project layout
 
 ```text
-Cargo.toml, Cargo.lock       Rust workspace (resolver 3, edition 2024, rust-version 1.99)
-rust-toolchain.toml          Pinned toolchain (1.99.0, rustfmt, clippy)
+Cargo.toml, Cargo.lock       Rust workspace (resolver 3, edition 2024, rust-version 1.100)
+rust-toolchain.toml          Pinned toolchain (1.100.1, rustfmt, clippy)
 crates/
   domain/                    Business types and invariants
   application/               Use cases and port traits
@@ -838,7 +838,7 @@ scripts/                     tauri.mjs, check-arch-deps.mjs (+ test and fixtures
 
 ### Common
 
-- Rust: install `rustup`. The toolchain in `rust-toolchain.toml` (`1.99.0`, with rustfmt and clippy) is selected automatically.
+- Rust: install `rustup`. The toolchain in `rust-toolchain.toml` (`1.100.1`, with rustfmt and clippy) is selected automatically.
 - Node.js and pnpm: pnpm `10.24.0` is pinned by `packageManager` in `ui/package.json`. No Node version is pinned (the workflows use Node 24). Enable Corepack or install the pinned pnpm.
 - Git, for the tests that use real repositories.
 
@@ -855,7 +855,7 @@ Desktop test executables get a Common Controls v6 manifest from `crates/desktop/
 
 ### Windows (GNU fallback)
 
-Use only when MSVC is unavailable. It needs the `1.99.0-x86_64-pc-windows-gnu` toolchain and MSYS2 UCRT64 `gcc` and `windres`. In Git Bash, run `source docs/handoff/tooling/gnu-env.sh` before cargo. The script selects the GNU toolchain, uses a separate `target-gnu` directory, places the 64-bit `WebView2Loader.dll` next to test executables, links a Common Controls v6 manifest, and reduces debug info. Without it, desktop test executables fail with `0xc0000139` or `0xc000007b`. The exports last for the whole shell, so use a separate shell for GNU work.
+Use only when MSVC is unavailable. It needs the `1.100.1-x86_64-pc-windows-gnu` toolchain and MSYS2 UCRT64 `gcc` and `windres`. In Git Bash, run `source docs/handoff/tooling/gnu-env.sh` before cargo. The script selects the GNU toolchain, uses a separate `target-gnu` directory, places the 64-bit `WebView2Loader.dll` next to test executables, links a Common Controls v6 manifest, and reduces debug info. Without it, desktop test executables fail with `0xc0000139` or `0xc000007b`. The exports last for the whole shell, so use a separate shell for GNU work.
 
 ### Linux
 

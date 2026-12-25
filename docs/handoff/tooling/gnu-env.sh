@@ -1,8 +1,8 @@
 # Local GNU-toolchain verification environment for Windows machines without MSVC C++ tools.
 # Usage (Git Bash, from the repo root or a worktree): source docs/handoff/tooling/gnu-env.sh
-# Requires: rustup toolchain 1.99.0-x86_64-pc-windows-gnu, MSYS2 UCRT64 gcc/windres at C:\msys64\ucrt64\bin.
+# Requires: rustup toolchain 1.100.1-x86_64-pc-windows-gnu, MSYS2 UCRT64 gcc/windres at C:\msys64\ucrt64\bin.
 _vj_tooling="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export RUSTUP_TOOLCHAIN=1.99.0-x86_64-pc-windows-gnu CARGO_TARGET_DIR=target-gnu
+export RUSTUP_TOOLCHAIN=1.100.1-x86_64-pc-windows-gnu CARGO_TARGET_DIR=target-gnu
 export PATH="/c/msys64/ucrt64/bin:$PATH"
 # Test runner: copies the 64-bit WebView2Loader.dll next to each test exe
 # (Git Bash's /mingw64/bin ships a 32-bit copy that would otherwise be found first).

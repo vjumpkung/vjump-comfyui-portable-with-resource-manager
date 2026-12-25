@@ -1,5 +1,7 @@
 # Implementation status
 
+The [GPUI test edition](adr/0003-gpui.md) is experimental. Release acceptance evidence below applies to Tauri. GPUI needs separate Windows and Linux verification before promotion.
+
 This is the working completion ledger. `REQUIREMENTS.md` remains the release scope;
 passing a subset of checks does not establish release completion.
 

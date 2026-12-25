@@ -2,9 +2,24 @@
 
 A native desktop application that installs, runs and maintains a local [ComfyUI](https://github.com/comfyanonymous/ComfyUI). It manages the Python environment and PyTorch build, downloads and organises model files, and installs custom nodes.
 
-The application is a Rust program built on **Tauri 2**. Its whole interface is a web frontend (Vite, React, TypeScript) rendered by the operating system webview: WebView2 on Windows, WebKitGTK on Linux. It does **not** use Electron.
+The original edition is a Rust program built on **Tauri 2**. Its whole interface is a web frontend (Vite, React, TypeScript) rendered by the operating system webview: WebView2 on Windows, WebKitGTK on Linux. It does **not** use Electron.
 
 > **Status: not release-ready. Release verdict: NO-GO.** All Release 1 features are implemented, and the core Windows flows have been verified natively on one NVIDIA machine. Linux compiles, passes its automated tests and has run as a GUI app in a GPU container, but never on a Linux desktop, the installers have not been executed, the provider-token scenarios are open and the builds are unsigned. The evidence and every open gate are in [docs/RELEASE_ACCEPTANCE.md](docs/RELEASE_ACCEPTANCE.md).
+
+## GPUI test edition
+
+The second frontend uses Zed GPUI for the manager and a webview for ComfyUI and media previews. Both editions share the installation, settings, keyring and instance identity. Close one before opening the other. The GPUI updater is disabled while testing.
+
+From the repository root, run `pnpm -C ui install --frozen-lockfile` and then `node scripts/build-gpui.mjs`. The script builds the isolated viewer and the debug executable, prints the versioned artifact path under `target/debug/artifacts`, and exits. For a manual Cargo build run `pnpm -C ui build:viewer` first.
+
+For isolated Windows testing, close both editions and use a new disposable directory in a fresh PowerShell session. The OS keyring remains shared, so avoid changing credentials.
+
+```powershell
+$env:VJUMPKUNG_COMFYUI_HOME = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+& .\target\debug\vjumpkung-comfyui-desktop-gpui.exe
+```
+
+The optional `--release` build ignores the debug root override when launched. It retains the GPUI suffix and has no installer. See [ADR-0003](docs/adr/0003-gpui.md).
 
 ## Contents
 
@@ -90,7 +105,7 @@ Full instructions are in the [user guide](docs/DOCUMENTATION.md#part-1-user-guid
 
 | Tool | Requirement |
 |---|---|
-| Rust | The toolchain in [rust-toolchain.toml](rust-toolchain.toml) (`1.99.0` with rustfmt and clippy). `rustup` installs it automatically on first use. |
+| Rust | The toolchain in [rust-toolchain.toml](rust-toolchain.toml) (`1.100.1` with rustfmt and clippy). `rustup` installs it automatically on first use. |
 | Windows build tools | MSVC: Visual Studio 2022 with the **Desktop development with C++** workload (component `Microsoft.VisualStudio.Component.VC.Tools.x86.x64`) and a Windows 10/11 SDK. A GNU fallback exists (see the developer guide). |
 | Node.js and pnpm | pnpm `10.24.0` (pinned by `packageManager` in [ui/package.json](ui/package.json), usable through Corepack). No Node version is pinned in the repository; the checks were last run with Node 24.13.0. |
 | Webview | Windows: WebView2 runtime. Linux: `libwebkit2gtk-4.1-dev`, `libgtk-3-dev` and the other packages listed in the developer guide. |
@@ -180,7 +195,9 @@ crates/
   domain/           business types and invariants (no I/O, no serde)
   application/      use cases and port traits
   infrastructure/   adapters: SQLite and migrations, subprocesses, HTTP, filesystem, keyring, trash
-  desktop/          Tauri composition root, IPC commands and DTOs, capabilities, integration tests, icons
+  presentation/     Shared composition, commands, DTOs, lifecycle and media protocol
+  desktop/          Tauri host, IPC wrappers, capabilities, integration tests, icons
+  desktop-gpui/     Native GPUI host, stores, components and pages
 ui/src/
   app/              application shell and routing
   features/         one folder per feature (setup, environment, comfy-runtime, downloads, library, custom-nodes, settings, overview)
@@ -189,7 +206,7 @@ docs/               requirements, design, ADRs, status and acceptance ledgers, h
 scripts/            Tauri CLI wrapper, architecture dependency check, developer reset and tutorial profile swap
 ```
 
-Dependencies point inward: `domain` <- `application` <- `infrastructure` <- `desktop`. `node scripts/check-arch-deps.mjs` enforces the allowed edges.
+Dependencies point inward: `domain` <- `application` <- `infrastructure` <- `presentation` <- `desktop` or `desktop-gpui`. `node scripts/check-arch-deps.mjs` enforces the allowed edges.
 
 ## Documentation
 

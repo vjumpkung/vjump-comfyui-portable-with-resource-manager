@@ -204,8 +204,9 @@ crates/
   application/     use cases, input/output models, ports (traits), orchestration — per-context modules
   infrastructure/  adapters: reqwest providers, rusqlite repos + migrations, uv/git/python processes,
                    hardened zip, fs + trash, keyring, nvml — per-context modules
-  desktop/         Tauri: commands (controllers), presenters, serde IPC DTOs, tauri-specta bindings,
-                   capabilities, composition root
+  presentation/    shared composition, commands, serde DTOs, event sinks and lifecycle
+  desktop/         Tauri host, command wrappers, tauri-specta bindings and capabilities
+  desktop-gpui/    GPUI test host and native manager views (ADR-0003)
 ui/                Vite + React
 ```
 
@@ -213,7 +214,9 @@ Allowed dependency edges (everything else is forbidden):
 ```
 application    → domain
 infrastructure → application, domain
-desktop        → application, infrastructure, domain
+presentation   → application, infrastructure, domain
+desktop        → presentation, application, infrastructure, domain
+desktop-gpui   → presentation, application, infrastructure, domain
 ```
 
 Rules by layer:
@@ -222,10 +225,11 @@ Rules by layer:
 | domain | Pure rules, validated constructors, state transitions, context errors (`thiserror`) | serde, Tokio, reqwest, rusqlite, Tauri, filesystem or clock access |
 | application | Use cases, plain input/output models, port traits (`async-trait`, `Send` futures), port error enums that describe meaningful failures, orchestration, the maintenance gate and the node lock (§3.3.3) | serde/specta derives, reqwest/SQLite/Tauri/Tokio types |
 | infrastructure | Provider and persistence DTOs, SQL rows, subprocesses, Tokio scheduling, filesystem containment checks, translation of adapter errors into port errors | Tauri types, UI DTOs |
-| desktop | serde IPC DTOs, generated bindings, controllers/presenters, sanitized error codes, wiring in Tauri `run`/`setup` (`main.rs` stays a thin launcher) | Business rules. Passing `AppHandle` or Tauri types inward. Querying SQLite directly. |
+| presentation | Shared controllers, DTOs, sanitized error codes, composition and event sinks | UI frameworks and business rules |
+| desktop, desktop-gpui | Framework adapters, windows and entry points. Tauri owns generated bindings. | Business rules. Passing `AppHandle` or Tauri types inward. Querying SQLite directly. |
 
 - **Errors.** Each layer owns its errors. Domain violations map to application errors, which map to sanitized IPC error codes. No secret, signed URL or raw path from outside an authorized root crosses into an IPC error.
-- **Composition.** Concrete adapters are created and wired **only** in the desktop composition root. Use cases receive `Arc<dyn Port + Send + Sync>`.
+- **Composition.** Concrete adapters are created and wired in the shared presentation composition root and the respective host for platform-specific ports. Use cases receive `Arc<dyn Port + Send + Sync>`.
 - **Granularity.** Crates are split by layer now, with contexts as modules. A context gets its own crate only when independent evolution or build time justifies it. Context internals are private, and each context exposes a small facade.
 - **Frontend layering.** `ui/src/app → ui/src/features/<context> → ui/src/shared` (`shared/ui` = shadcn, `shared/ipc` = generated bindings plus a gateway). Components never call `invoke` directly; they go through feature hooks and the IPC gateway. One feature never imports another feature's internals.
 
