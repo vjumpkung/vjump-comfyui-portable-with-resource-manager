@@ -63,10 +63,7 @@ pub struct GalleryPage {
 
 impl GalleryPage {
     pub fn new(_: GalleryPageProps, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let release = cx.on_release_in(window, |page, window, cx| {
-            page.release_thumbnails(window, cx);
-            crate::viewer::close(cx);
-        });
+        let release = cx.on_release_in(window, |_, _, cx| crate::viewer::close(cx));
         let mut page = Self {
             dir: GalleryLocationDto {
                 area: GalleryAreaDto::Input,
@@ -143,6 +140,9 @@ impl GalleryPage {
             self.error = None;
             self.revision += 1;
             self.scroll = UniformListScrollHandle::new();
+            // The old folder's pictures are no longer wanted.
+            self.thumbs.queue.clear();
+            self.thumbs.items.clear();
             crate::viewer::close(cx);
             self.load(cx);
         }

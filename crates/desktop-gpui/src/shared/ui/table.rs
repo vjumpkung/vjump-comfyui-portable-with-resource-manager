@@ -18,7 +18,7 @@ type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// The corner radius just inside the frame's 1px border. GPUI clips children to
 /// a rectangle, so filled rows at either end round their own corners.
-const INNER_RADIUS: Pixels = px(9.);
+pub const INNER_RADIUS: Pixels = px(9.);
 
 /// One column: its title and how it takes up width.
 #[derive(Clone, Debug)]

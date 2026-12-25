@@ -3,12 +3,10 @@
 //! Audio, video and 3D files play in the viewer window: a native webview cannot be drawn
 //! under GPUI overlays (ADR-0003).
 
-use std::sync::Arc;
-
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, FocusHandle, Image, KeyDownEvent, ObjectFit, SharedString, Subscription,
-    WeakEntity, Window, div, img, px,
+    App, Context, Entity, FocusHandle, KeyDownEvent, ObjectFit, SharedString, Subscription,
+    TestSupportExt as _, WeakEntity, Window, div, img, px,
 };
 use presentation::ipc::gallery_dto::{GalleryEntryDto, GalleryEntryKindDto, GalleryMediaKindDto};
 
@@ -28,9 +26,7 @@ const PREVIEW_LIMIT: u64 = 256 * 1024 * 1024;
 pub struct Preview {
     page: WeakEntity<GalleryPage>,
     pub(super) entry: GalleryEntryDto,
-    image: Option<Thumb>,
-    /// Whether the picture was read for this dialog rather than borrowed from a tile.
-    owned: bool,
+    pub(super) image: Option<Thumb>,
     viewer: Option<u64>,
     generation: u64,
     closed: bool,
@@ -100,9 +96,7 @@ impl Preview {
                 return;
             };
             match current {
-                Some(entry) if entry.revision != this.entry.revision => {
-                    this.show(entry, None, window, cx)
-                }
+                Some(entry) if entry.revision != this.entry.revision => this.show(entry, None, cx),
                 Some(_) => cx.notify(),
                 None if !this.closed => {
                     this.closed = true;
@@ -111,32 +105,19 @@ impl Preview {
                 None => {}
             }
         });
-        let release = cx.on_release_in(window, |this, window, cx| {
-            this.release_image(window, cx);
-            this.close_viewer(cx);
-        });
+        let release = cx.on_release_in(window, |this, _, cx| this.close_viewer(cx));
         let mut preview = Self {
             page: page.downgrade(),
             entry: entry.clone(),
             image: None,
-            owned: false,
             viewer: None,
             generation: 0,
             closed: false,
             focus: cx.focus_handle(),
             _subscriptions: [listing, release],
         };
-        preview.show(entry, thumb, window, cx);
+        preview.show(entry, thumb, cx);
         preview
-    }
-
-    fn release_image(&mut self, window: &mut Window, cx: &mut App) {
-        if let Some(Thumb::Ready(image)) = self.image.take()
-            && self.owned
-        {
-            thumbnails::release(&image, window, cx);
-        }
-        self.owned = false;
     }
 
     fn close_viewer(&mut self, cx: &mut App) {
@@ -145,22 +126,13 @@ impl Preview {
         }
     }
 
-    fn show(
-        &mut self,
-        entry: GalleryEntryDto,
-        thumb: Option<Thumb>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.release_image(window, cx);
+    fn show(&mut self, entry: GalleryEntryDto, thumb: Option<Thumb>, cx: &mut Context<Self>) {
         self.close_viewer(cx);
         self.generation += 1;
         self.entry = entry;
+        self.image = None;
         match self.entry.media {
-            GalleryMediaKindDto::Image => match thumb {
-                Some(ready @ Thumb::Ready(_)) => self.image = Some(ready),
-                _ => self.load(cx),
-            },
+            GalleryMediaKindDto::Image => self.load(thumb, cx),
             GalleryMediaKindDto::Video
             | GalleryMediaKindDto::Audio
             | GalleryMediaKindDto::Model3d => {
@@ -171,15 +143,15 @@ impl Preview {
         cx.notify();
     }
 
-    fn load(&mut self, cx: &mut Context<Self>) {
-        self.image = Some(Thumb::Loading);
+    fn load(&mut self, thumb: Option<Thumb>, cx: &mut Context<Self>) {
+        // The tile's small picture stands in until the whole one is read.
+        self.image = thumb.filter(|thumb| matches!(thumb, Thumb::Ready(_)));
         let generation = self.generation;
-        let task = thumbnails::read_image(&self.entry, PREVIEW_LIMIT, cx);
+        let task = thumbnails::read_image(&self.entry, PREVIEW_LIMIT, None, cx);
         cx.spawn(async move |this, cx| {
-            let image: Result<Arc<Image>, _> = task.await;
+            let image = task.await;
             let _ = this.update(cx, |this, cx| {
                 if this.generation == generation {
-                    this.owned = true;
                     this.image = Some(image.map_or(Thumb::Failed, Thumb::Ready));
                     cx.notify();
                 }
@@ -214,15 +186,15 @@ impl Preview {
         }
     }
 
-    fn step(&mut self, entry: GalleryEntryDto, window: &mut Window, cx: &mut Context<Self>) {
+    fn step(&mut self, entry: GalleryEntryDto, cx: &mut Context<Self>) {
         let thumb = self
             .page
             .upgrade()
             .and_then(|page| page.read(cx).thumbs.get(&entry).cloned());
-        self.show(entry, thumb, window, cx);
+        self.show(entry, thumb, cx);
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let neighbours = self.neighbours(cx);
         let target = match event.keystroke.key.as_str() {
             "left" => neighbours.previous,
@@ -231,7 +203,7 @@ impl Preview {
         };
         if let Some(entry) = target {
             cx.stop_propagation();
-            self.step(entry, window, cx);
+            self.step(entry, cx);
         }
     }
 
@@ -254,13 +226,22 @@ impl Preview {
             GalleryMediaKindDto::Image => {
                 let failed = t(cx, "gallery.preview.failed");
                 return match &self.image {
-                    Some(Thumb::Ready(image)) => img(image.clone())
-                        .max_w_full()
-                        .max_h_full()
-                        .object_fit(ObjectFit::Contain)
-                        .with_fallback(move || message(failed.clone()).into_any_element())
-                        .id("gallery-preview-image")
-                        .into_any_element(),
+                    Some(Thumb::Ready(picture)) => {
+                        let size = picture.size;
+                        // Laid out from the file's size, so the small stand-in takes the same
+                        // space. The ratio too: `img` would take the small picture's, which is
+                        // rounded.
+                        img(picture.image.clone())
+                            .w(size.width)
+                            .h(size.height)
+                            .max_w_full()
+                            .max_h_full()
+                            .aspect_ratio(size.width / size.height)
+                            .object_fit(ObjectFit::Contain)
+                            .id("gallery-preview-image")
+                            .test_support()
+                            .into_any_element()
+                    }
                     Some(Thumb::Failed) => message(failed).into_any_element(),
                     _ => div().into_any_element(),
                 };
@@ -308,9 +289,9 @@ impl Render for Preview {
             Button::new(id)
                 .outline()
                 .disabled(target.is_none())
-                .on_click(cx.listener(move |this, _, window, cx| {
+                .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(entry) = &target {
-                        this.step(entry.clone(), window, cx);
+                        this.step(entry.clone(), cx);
                     }
                 }))
         };
@@ -335,6 +316,7 @@ impl Render for Preview {
             )
             .child(
                 div()
+                    .id("gallery-preview-box")
                     .flex()
                     .w_full()
                     .h(window.viewport_size().height * 0.6)
@@ -343,7 +325,8 @@ impl Render for Preview {
                     .overflow_hidden()
                     .rounded(RADIUS_LG)
                     .bg(p.muted.opacity(0.4))
-                    .child(content),
+                    .child(content)
+                    .test_support(),
             )
             .child(
                 div()

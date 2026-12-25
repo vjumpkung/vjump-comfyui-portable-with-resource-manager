@@ -18,6 +18,8 @@ mod settings;
 mod setup_status;
 
 pub use downloads::DownloadsStore;
+#[cfg(test)]
+pub(crate) use downloads::tests as downloads_tests;
 pub use library::LibraryStore;
 pub use nodes::{NodeLogEntry, NodeOperationWatch, NodesStore, is_terminal_phase};
 pub use runtime::{PendingActions, RuntimeStore};

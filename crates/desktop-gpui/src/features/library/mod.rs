@@ -747,14 +747,21 @@ impl Render for LibraryPage {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{ScrollDelta, TestAppContext, Window, point, px};
     use presentation::ipc::library_dto::*;
 
     use super::{
+        LibraryPage, LibraryPageProps,
         model_list::{
             Filters, SortKey, categories_of, destination, extension, filter_models, key, size,
         },
         preview_bytes,
     };
+    use crate::features::comfy_runtime::test_support::{act, offline, open_page};
+    use crate::shared::stores::Stores;
 
     fn model(name: &str, category: &str, bytes: f64, modified_ms: f64) -> ModelEntryDto {
         ModelEntryDto {
@@ -889,5 +896,55 @@ mod tests {
         let a = key(&l);
         l.root_id = "two".into();
         assert_ne!(a, key(&l))
+    }
+
+    #[gpui_kit::test]
+    fn a_page_mounts_only_the_models_in_view(cx: &mut TestAppContext) {
+        offline(cx);
+        let snapshot = LibrarySnapshotDto {
+            revision: 1.,
+            models: (0..150)
+                .map(|i| model(&format!("m{i:03}.pt"), "vae", 1., 1.))
+                .collect(),
+            status: LibraryStatusDto {
+                sequence: 1.,
+                roots: Vec::new(),
+                warnings: Vec::new(),
+                scanning: false,
+                watcher: WatcherStateDto::Native,
+            },
+        };
+        cx.update(|cx| {
+            let store = Stores::global(cx).library.clone();
+            store.update(cx, |store, _| store.replace(snapshot));
+        });
+        let props = LibraryPageProps {
+            on_stop_comfy: Rc::new(|_| unreachable!()),
+        };
+        let window_size = gpui_kit::size(px(1200.), px(600.));
+        let (_, window) = open_page(cx, window_size, |window, cx| {
+            LibraryPage::new(props, window, cx)
+        });
+        let id = |i: usize| format!("select-models:vae/m{i:03}.pt");
+        // The mounted rows, each a 40px step below the one before it.
+        let mounted = |window: &mut Window| {
+            let rows: Vec<usize> = (0..150)
+                .filter(|&i| window.try_find(id(i)).is_some())
+                .collect();
+            assert!(rows.len() < 25, "{rows:?}");
+            for pair in rows.windows(2) {
+                let top = |i| window.find(id(i)).bounds().top();
+                assert_eq!(pair[1], pair[0] + 1, "{rows:?}");
+                assert_eq!(top(pair[1]) - top(pair[0]), px(40.), "{rows:?}");
+            }
+            rows
+        };
+        let rows = act(cx, window, |window, _| mounted(window));
+        assert!(rows.contains(&0), "{rows:?}");
+        act(cx, window, |window, cx| {
+            window.scroll(id(2), ScrollDelta::Pixels(point(px(0.), px(-2000.))), cx);
+        });
+        let rows = act(cx, window, |window, _| mounted(window));
+        assert!(rows.contains(&50) && !rows.contains(&0), "{rows:?}");
     }
 }

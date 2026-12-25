@@ -94,7 +94,7 @@ impl LibraryStore {
         again
     }
 
-    fn replace(&mut self, snapshot: LibrarySnapshotDto) {
+    pub(crate) fn replace(&mut self, snapshot: LibrarySnapshotDto) {
         self.status = Some(snapshot.status.clone());
         self.snapshot = Some(Arc::new(snapshot));
     }

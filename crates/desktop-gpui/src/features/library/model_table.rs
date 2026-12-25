@@ -1,5 +1,5 @@
-//! `model-table.tsx`: the model list as a grid. Past 200 rows only the visible
-//! window is rendered.
+//! `model-table.tsx`: the model list as a grid. Only the rows in view are drawn, and
+//! past 200 rows the table also scrolls on its own.
 
 use std::{rc::Rc, sync::Arc};
 
@@ -136,14 +136,11 @@ impl LibraryPage {
             // Claims the wheel ahead of the scrolling page.
             ScrollBounce::new("library-models-wheel", &self.scroll, list).into_any_element()
         } else {
-            let rows: Vec<_> = shown
-                .iter()
-                .enumerate()
-                .map(|(position, &model)| {
-                    self.model_row(snapshot, model, ringed == Some(position), cx)
-                })
-                .collect();
-            div().children(rows).into_any_element()
+            let (snapshot, shown) = (snapshot.clone(), shown.clone());
+            let row = cx.processor(move |page, position: usize, _, cx| {
+                page.model_row(&snapshot, shown[position], ringed == Some(position), cx)
+            });
+            visible_rows(0..count, px(ROW_HEIGHT), None, row).into_any_element()
         };
 
         let snapshot = snapshot.clone();

@@ -21,12 +21,14 @@ mod options_select;
 mod progress;
 mod scroll_area;
 mod skeleton;
+mod smooth_wheel;
 mod status_badge;
 mod table;
 pub mod toast;
 mod toggle;
 mod tooltip;
 mod type_roles;
+mod visible_rows;
 
 pub use alert::{Alert, AlertVariant};
 pub use badge::{Badge, BadgeVariant};
@@ -45,11 +47,13 @@ pub use options_select::{OptionsSelect, SelectOption, SelectSize};
 pub use progress::Progress;
 pub use scroll_area::ScrollY;
 pub use skeleton::{separator, skeleton, spinner};
+pub use smooth_wheel::SmoothWheel;
 pub use status_badge::StatusBadge;
-pub use table::{Column, Table, TableHeader, TableRow, table_frame};
+pub use table::{Column, INNER_RADIUS, Table, TableHeader, TableRow, table_frame};
 pub use toggle::{Toggle, ToggleGroup, ToggleSize, ToggleVariant};
 pub use tooltip::tooltip;
 pub use type_roles::{TypeRoles, tag_text};
+pub use visible_rows::visible_rows;
 
 /// Binds the keys the shared components handle themselves.
 pub(super) fn init(cx: &mut App) {

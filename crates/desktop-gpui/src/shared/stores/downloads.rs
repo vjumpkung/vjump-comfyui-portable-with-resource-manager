@@ -163,7 +163,7 @@ impl Consumed for DownloadsStore {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use presentation::ipc::download_dto::{
         DestinationDto, EngineDto, ProviderDto, SizeDto, SizeKindDto,
     };
@@ -184,7 +184,7 @@ mod tests {
         }
     }
 
-    fn job(id: &str, state: DownloadStateDto, generation: f64) -> DownloadJobDto {
+    pub(crate) fn job(id: &str, state: DownloadStateDto, generation: f64) -> DownloadJobDto {
         DownloadJobDto {
             id: id.into(),
             state,
@@ -215,6 +215,11 @@ mod tests {
             created_at: 0.,
             updated_at: 0.,
         }
+    }
+
+    /// Puts `jobs` in the store, for page tests.
+    pub(crate) fn fill(store: &mut DownloadsStore, jobs: Vec<DownloadJobDto>) {
+        store.jobs = jobs;
     }
 
     fn progress(id: &str, generation: f64) -> ProgressDto {

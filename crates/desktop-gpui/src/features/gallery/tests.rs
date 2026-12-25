@@ -1,7 +1,7 @@
 //! Ports of the React tests that need no filesystem: the listing is stood in for, and every
 //! backend command fails because the application state has no install root.
 
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{io::Cursor, path::PathBuf, sync::Arc, time::Duration};
 
 use application::settings::{
     CredentialBackend, CredentialPresence, CredentialStore, CredentialStoreError,
@@ -13,8 +13,9 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::*;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    App, Context, ElementId, Entity, Modifiers, MouseMoveEvent, PlatformInput, ScrollDelta,
-    ScrollEvent, TestAppContext, Window, WindowHandle, base::Root, div, point, px,
+    App, Bounds, Context, ElementId, Entity, ImageFormat, Modifiers, MouseMoveEvent, ObjectFit,
+    Pixels, PlatformInput, RenderImage, ScrollDelta, ScrollEvent, Size, SvgRenderer,
+    TestAppContext, TestSupportExt as _, Window, WindowHandle, base::Root, div, img, point, px,
 };
 use presentation::{
     ipc::{
@@ -29,7 +30,11 @@ use presentation::{
     state::{AppState, RecoveryInfo},
 };
 
-use super::{GalleryPage, actions, format, grid};
+use super::{
+    GalleryPage, actions, format, grid,
+    preview::Preview,
+    thumbnails::{self, Picture, Thumb},
+};
 use crate::shared::backend::Backend;
 
 struct Offline;
@@ -87,6 +92,13 @@ fn folder(name: &str) -> GalleryEntryDto {
 
 fn file(name: &str) -> GalleryEntryDto {
     entry(name, GalleryEntryKindDto::File)
+}
+
+fn picture(name: &str) -> GalleryEntryDto {
+    GalleryEntryDto {
+        media: GalleryMediaKindDto::Image,
+        ..file(name)
+    }
 }
 
 /// The page inside a scrolling area that is itself taller than the window, as in the shell.
@@ -179,6 +191,31 @@ fn settle(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(10));
         cx.run_until_parked();
     }
+}
+
+/// Waits until every wanted thumbnail has been read.
+fn read_all(cx: &mut TestAppContext, page: &Entity<GalleryPage>) {
+    for _ in 0..1000 {
+        cx.run_until_parked();
+        let done = cx.update(|cx| {
+            let thumbs = &page.read(cx).thumbs;
+            thumbs.reading == 0 && thumbs.queue.is_empty()
+        });
+        if done {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    panic!("the thumbnails were not read");
+}
+
+/// The names of the pictures waiting to be read, the next one first.
+fn queued(page: &GalleryPage) -> Vec<String> {
+    page.thumbs
+        .queue
+        .iter()
+        .map(|(_, entry)| entry.name.clone())
+        .collect()
 }
 
 fn selected(cx: &mut TestAppContext, page: &Entity<GalleryPage>) -> Vec<String> {
@@ -398,4 +435,172 @@ fn the_wheel_scrolls_the_grid_inside_a_scrolling_page(cx: &mut TestAppContext) {
         let offset = page.read(cx).scroll.0.borrow().base_handle.offset();
         assert!(offset.y < px(0.), "the grid did not scroll: {offset:?}");
     });
+}
+
+#[gpui_kit::test]
+fn thumbnails_not_yet_read_give_way_to_where_the_grid_is_now(cx: &mut TestAppContext) {
+    let entries = (0..1000).map(|i| picture(&format!("f{i}.png"))).collect();
+    let (_window, page) = gallery(cx, entries);
+    read_all(cx, &page);
+    cx.update(|cx| {
+        page.update(cx, |page, cx| {
+            page.load_thumbnails(100..120, 0, cx);
+            let reading = page.thumbs.reading;
+            assert!(reading > 0);
+            page.load_thumbnails(500..520, 0, cx);
+            assert_eq!(page.thumbs.reading, reading);
+            let expected: Vec<String> = (500..520).map(|i| format!("f{i}.png")).collect();
+            assert_eq!(queued(page), expected);
+            assert!(page.thumbs.items.is_empty());
+        })
+    });
+    read_all(cx, &page);
+    cx.update(|cx| {
+        let items = &page.read(cx).thumbs.items;
+        assert_eq!(items.len(), 20);
+        assert!(items.values().all(|thumb| matches!(thumb, Thumb::Failed)));
+    });
+}
+
+#[gpui_kit::test]
+fn thumbnails_are_queued_visible_first_then_below_then_above(cx: &mut TestAppContext) {
+    let entries = (0..1000).map(|i| picture(&format!("f{i}.png"))).collect();
+    let (_window, page) = gallery(cx, entries);
+    read_all(cx, &page);
+    cx.update(|cx| {
+        page.update(cx, |page, cx| {
+            // Keeps every reader busy, so the whole order stays in the queue.
+            page.load_thumbnails(100..120, 0, cx);
+            page.load_thumbnails(500..504, 3, cx);
+            let expected = [500, 501, 502, 503, 504, 505, 506, 499, 498, 497];
+            assert_eq!(queued(page), expected.map(|i| format!("f{i}.png")));
+        })
+    });
+}
+
+#[gpui_kit::test]
+fn leaving_a_folder_forgets_its_thumbnails(cx: &mut TestAppContext) {
+    let entries = (0..1000).map(|i| picture(&format!("f{i}.png"))).collect();
+    let (_window, page) = gallery(cx, entries);
+    read_all(cx, &page);
+    cx.update(|cx| {
+        page.update(cx, |page, cx| {
+            page.load_thumbnails(100..120, 0, cx);
+            let reading = page.thumbs.reading;
+            assert!(reading > 0);
+            assert!(!page.thumbs.queue.is_empty());
+            assert!(!page.thumbs.items.is_empty());
+            page.navigate(location("sub"), cx);
+            assert!(page.thumbs.queue.is_empty());
+            assert!(page.thumbs.items.is_empty());
+            assert_eq!(page.thumbs.reading, reading);
+        })
+    });
+    read_all(cx, &page);
+    cx.update(|cx| {
+        let thumbs = &page.read(cx).thumbs;
+        assert_eq!(thumbs.reading, 0);
+        assert!(thumbs.items.is_empty());
+    });
+}
+
+/// A picture of this size as the preview gets it: whole, or with `fit` the tile's small one.
+fn decoded(width: u32, height: u32, fit: Option<(u32, u32)>) -> Picture {
+    let mut bytes = Cursor::new(Vec::new());
+    image::RgbaImage::new(width, height)
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .expect("png");
+    let svg = SvgRenderer::new(Arc::new(()));
+    thumbnails::decode(ImageFormat::Png, bytes.into_inner(), fit, svg).expect("decoded")
+}
+
+/// Shows `picture` in the open preview. Returns where it is drawn within its box, and the size
+/// of that box.
+fn placed(
+    cx: &mut TestAppContext,
+    window: WindowHandle<Root>,
+    preview: &Entity<Preview>,
+    picture: &Picture,
+) -> (Bounds<Pixels>, Size<Pixels>) {
+    cx.update(|cx| {
+        preview.update(cx, |preview, cx| {
+            preview.image = Some(Thumb::Ready(picture.clone()));
+            cx.notify();
+        })
+    });
+    act(cx, window, |window, _| {
+        let mut image = window.find("gallery-preview-image").bounds();
+        let around = window.find("gallery-preview-box").bounds();
+        image.origin -= around.origin;
+        (image, around.size)
+    })
+}
+
+/// A box like the preview's, around a picture left to size itself.
+struct Unsized(Arc<RenderImage>, Size<Pixels>);
+impl Render for Unsized {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .w(self.1.width)
+            .h(self.1.height)
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .child(
+                img(self.0.clone())
+                    .max_w_full()
+                    .max_h_full()
+                    .object_fit(ObjectFit::Contain)
+                    .id("unsized-image")
+                    .test_support(),
+            )
+    }
+}
+
+#[gpui_kit::test]
+fn the_stand_in_takes_the_space_the_whole_picture_will_take(cx: &mut TestAppContext) {
+    let (window, page) = gallery(cx, vec![picture("a.png")]);
+    click(cx, window, "gallery-tile-input:a.png");
+    act(cx, window, |window, cx| window.press("enter", cx));
+    let preview = cx
+        .update(|cx| page.read(cx).preview.as_ref()?.upgrade())
+        .expect("preview");
+    // The offline read fails; after that nothing replaces the pictures shown here.
+    for _ in 0..1000 {
+        cx.run_until_parked();
+        if cx.update(|cx| matches!(preview.read(cx).image, Some(Thumb::Failed))) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    cx.update(|cx| assert!(matches!(preview.read(cx).image, Some(Thumb::Failed))));
+
+    for (width, height) in [
+        // Smaller than the box.
+        (600, 400),
+        // Wide and tall, past the box both ways and then one way only.
+        (3000, 1000),
+        (1000, 3000),
+        (3000, 500),
+        (300, 2000),
+        // Small enough for the tile to hold it whole.
+        (400, 300),
+    ] {
+        let small = decoded(width, height, Some(thumbnails::TILE_SIZE));
+        let whole = decoded(width, height, None);
+        let (stand_in, _) = placed(cx, window, &preview, &small);
+        let (shown, around) = placed(cx, window, &preview, &whole);
+        assert_eq!(stand_in, shown, "{width}x{height}");
+        assert!(around.width > px(600.) && around.height > px(400.));
+
+        let plain = cx.add_window(|_, _| Unsized(whole.image.clone(), around));
+        let plain = cx
+            .update_window(plain.into(), |_, window, cx| {
+                window.render_frame(cx);
+                window.find("unsized-image").bounds()
+            })
+            .expect("window");
+        assert_eq!(shown, plain, "{width}x{height}");
+    }
 }

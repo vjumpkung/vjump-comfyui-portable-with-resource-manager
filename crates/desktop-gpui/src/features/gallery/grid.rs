@@ -257,19 +257,10 @@ impl GalleryPage {
             (_, GalleryMediaKindDto::Model3d) => Lucide::Box,
             (_, GalleryMediaKindDto::Other) => Lucide::File,
             (_, GalleryMediaKindDto::Image) => match self.thumbs.get(entry) {
-                Some(Thumb::Ready(image)) => {
-                    return img(image.clone())
+                Some(Thumb::Ready(picture)) => {
+                    return img(picture.image.clone())
                         .size_full()
                         .object_fit(ObjectFit::Contain)
-                        .with_fallback(move || {
-                            div()
-                                .size_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(glyph(Lucide::ImageOff))
-                                .into_any_element()
-                        })
                         // Animated pictures keep their frame under this id.
                         .id(SharedString::from(format!(
                             "gallery-thumb-{}",

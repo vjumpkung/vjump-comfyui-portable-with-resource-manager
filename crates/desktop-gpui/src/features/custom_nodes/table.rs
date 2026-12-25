@@ -1,6 +1,6 @@
-//! `installed-table.tsx`: the installed nodes as a grid. Past 200 rows only the visible
-//! window is rendered. Rows are keyed by node ID, so selection survives scrolling and
-//! filtering. The other actions live beside the table.
+//! `installed-table.tsx`: the installed nodes as a grid. Only the rows in view are drawn,
+//! and past 200 rows the table also scrolls on its own. Rows are keyed by node ID, so
+//! selection survives scrolling and filtering. The other actions live beside the table.
 
 use std::{collections::HashSet, rc::Rc};
 
@@ -17,7 +17,7 @@ use super::{chips, page::CustomNodesPage};
 use crate::shared::{
     i18n::{Language, language, t, tf},
     theme::{MONO_FONT, PaletteExt as _, RADIUS_LG},
-    ui::{Badge, BadgeVariant, Checkbox},
+    ui::{Badge, BadgeVariant, Checkbox, INNER_RADIUS, visible_rows},
 };
 
 const ROW_HEIGHT: f32 = 56.;
@@ -89,7 +89,6 @@ fn moved(key: &str, index: usize, len: usize) -> Option<usize> {
     })
 }
 
-#[derive(Clone)]
 struct Rows {
     page: WeakEntity<CustomNodesPage>,
     nodes: Rc<[InstalledNodeDto]>,
@@ -103,6 +102,7 @@ impl Rows {
     fn row(&self, index: usize, window: &Window, cx: &App) -> AnyElement {
         let p = *cx.palette();
         let node = &self.nodes[index];
+        let last = index + 1 == self.nodes.len();
         let tracks = tracks(self.thai);
         let active = index == self.active;
         let selected = self.selected.contains(&node.id);
@@ -155,6 +155,13 @@ impl Rows {
         };
         let ringed = active && self.focus.is_focused(window) && window.last_input_was_keyboard();
 
+        let outline = || {
+            div()
+                .absolute()
+                .inset_0()
+                .when(last, |o| o.rounded_b(INNER_RADIUS))
+        };
+
         div()
             .id(ElementId::from(SharedString::from(format!(
                 "node-row-{}",
@@ -169,8 +176,8 @@ impl Rows {
             .w_full()
             .h(px(ROW_HEIGHT))
             .px_2()
-            .border_b_1()
-            .border_color(p.border)
+            .when(!last, |row| row.border_b_1().border_color(p.border))
+            .when(last, |row| row.rounded_b(INNER_RADIUS))
             .when(active, |row| row.bg(p.muted))
             .when(!active && selected, |row| row.bg(p.muted.opacity(0.6)))
             .when(!active && !selected && index % 2 == 1, |row| {
@@ -245,13 +252,23 @@ impl Rows {
                     .when(node.conflict, |cell| cell.child(chips::conflict_chip(cx))),
             )
             .when(active, |row| {
-                row.child(div().absolute().inset_0().border_1().border_color(p.input))
+                row.child(outline().border_1().border_color(p.input))
             })
             .when(ringed, |row| {
                 // `focus-inset`: the outline sits inside, where the table does not clip it.
-                row.child(div().absolute().inset_0().border_2().border_color(p.ring))
+                row.child(outline().border_2().border_color(p.ring))
             })
             .into_any_element()
+    }
+
+    /// All rows at their full height for a scrolling page; only those in view are built.
+    fn body(self) -> impl IntoElement {
+        visible_rows(
+            0..self.nodes.len(),
+            px(ROW_HEIGHT),
+            None,
+            move |index, window, cx| self.row(index, window, cx),
+        )
     }
 }
 
@@ -304,6 +321,7 @@ impl CustomNodesPage {
             .border_b_1()
             .border_color(p.ink.opacity(0.15))
             .bg(p.secondary)
+            .rounded_t(INNER_RADIUS)
             .text_color(p.secondary_foreground)
             .font_weight(FontWeight::SEMIBOLD)
             .child(cell(tracks[0]).child(select_all));
@@ -326,7 +344,6 @@ impl CustomNodesPage {
         let count = rows.nodes.len();
         let body = if count > VIRTUALIZE_AFTER {
             let height = (window.viewport_size().height * 0.6).min(px(count as f32 * ROW_HEIGHT));
-            let rows = rows.clone();
             let list = uniform_list("installed-virtual", count, move |range, window, cx| {
                 range.map(|i| rows.row(i, window, cx)).collect()
             })
@@ -336,11 +353,7 @@ impl CustomNodesPage {
             // Claims the wheel ahead of the scrolling page.
             ScrollBounce::new("installed-wheel", &self.table.list, list).into_any_element()
         } else {
-            div()
-                .flex()
-                .flex_col()
-                .children((0..count).map(|i| rows.row(i, window, cx)))
-                .into_any_element()
+            rows.body().into_any_element()
         };
 
         let frame = div()
@@ -396,7 +409,133 @@ impl CustomNodesPage {
 
 #[cfg(test)]
 mod tests {
-    use super::{VIRTUALIZE_AFTER, moved};
+    use std::rc::Rc;
+
+    use gpui_kit::component::scroll::ScrollableElement as _;
+    use gpui_kit::prelude::*;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{
+        AnyWindowHandle, Context, FocusHandle, ScrollDelta, TestAppContext, WeakEntity, Window,
+        base::Root, div, point, px, size,
+    };
+    use presentation::ipc::node_dto::*;
+
+    use super::{Rows, VIRTUALIZE_AFTER, moved};
+    use crate::features::comfy_runtime::test_support::act;
+    use crate::shared::ui::Checkbox;
+
+    /// The rows between two controls in a scrolling page, clipped as in the real table.
+    struct Page {
+        nodes: Rc<[InstalledNodeDto]>,
+        focus: FocusHandle,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let rows = Rows {
+                page: WeakEntity::new_invalid(),
+                nodes: self.nodes.clone(),
+                selected: Rc::default(),
+                active: 0,
+                focus: self.focus.clone(),
+                thai: false,
+            };
+            div()
+                .size_full()
+                .overflow_y_scrollbar()
+                .child(div().child(Checkbox::new("before")))
+                .child(
+                    div()
+                        .id("wide")
+                        .w_full()
+                        .overflow_x_scroll()
+                        .restrict_scroll_to_axis()
+                        .child(div().overflow_hidden().child(rows.body())),
+                )
+                .child(div().child(Checkbox::new("after")))
+        }
+    }
+
+    fn open(cx: &mut TestAppContext, count: usize, height: f32) -> AnyWindowHandle {
+        cx.update(crate::init);
+        let nodes = (0..count)
+            .map(|i| InstalledNodeDto {
+                id: format!("n{i}"),
+                name: format!("Node {i}"),
+                enabled: true,
+                single_file: false,
+                source: NodeSourceDto::Manual,
+                origin: OriginDto::App,
+                dependencies: DependencyStateDto::Ok,
+                conflict: false,
+                dirty: None,
+            })
+            .collect();
+        cx.open_window(size(px(1200.), px(height)), |window, cx| {
+            let view = cx.new(|cx| Page {
+                nodes,
+                focus: cx.focus_handle(),
+            });
+            Root::new(view, window, cx)
+        })
+        .into()
+    }
+
+    #[gpui_kit::test]
+    fn a_page_mounts_only_the_rows_in_view(cx: &mut TestAppContext) {
+        let window = open(cx, 150, 600.);
+        // The mounted rows, and the height between the controls around the table.
+        let look = |cx: &mut TestAppContext| {
+            act(cx, window, |window, _| {
+                let rows: Vec<usize> = (0..150)
+                    .filter(|i| window.try_find(format!("select-n{i}")).is_some())
+                    .collect();
+                let height =
+                    window.find("after").bounds().top() - window.find("before").bounds().bottom();
+                (rows, height)
+            })
+        };
+        let (rows, height) = look(cx);
+        assert!(rows.contains(&0) && rows.contains(&10), "{rows:?}");
+        assert!(rows.len() < 20, "{rows:?}");
+        assert_eq!(height, px(150. * 56.));
+        act(cx, window, |window, cx| {
+            window.scroll(
+                "select-n2",
+                ScrollDelta::Pixels(point(px(0.), px(-2800.))),
+                cx,
+            );
+        });
+        let (rows, height) = look(cx);
+        assert!((50..60).all(|i| rows.contains(&i)), "{rows:?}");
+        assert!(!rows.contains(&0) && rows.len() < 20, "{rows:?}");
+        assert_eq!(height, px(150. * 56.));
+        act(cx, window, |window, _| {
+            let y = |id: &'static str| window.find(id).bounds().center().y;
+            assert_eq!(y("select-n55") - y("select-n50"), px(5. * 56.));
+        });
+    }
+
+    #[gpui_kit::test]
+    fn tab_walks_through_rows_that_were_not_mounted(cx: &mut TestAppContext) {
+        let window = open(cx, 40, 300.);
+        let mut step = |key: &str, id: String| {
+            act(cx, window, |window, cx| window.press(key, cx));
+            act(cx, window, |window, _| {
+                let target = window.find(id.clone());
+                assert_eq!(target.focused(), Some(true), "{id}");
+                assert!(target.visible(), "{id}");
+            });
+        };
+        step("tab", "before".into());
+        for i in 0..40 {
+            step("tab", format!("select-n{i}"));
+        }
+        step("tab", "after".into());
+        for i in (0..40).rev() {
+            step("shift-tab", format!("select-n{i}"));
+        }
+    }
 
     #[test]
     fn navigation_keys_stay_inside_the_list() {

@@ -29,6 +29,7 @@ rfd.workspace = true
 arboard.workspace = true
 open.workspace = true
 icu_segmenter.workspace = true
+image.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["sync", "time"] }
 tracing.workspace = true

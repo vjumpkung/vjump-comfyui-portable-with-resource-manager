@@ -6,7 +6,13 @@ use application::settings::{
 };
 use async_trait::async_trait;
 use domain::settings::CredentialKind;
-use gpui_kit::TestAppContext;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::prelude::*;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{
+    AnyView, AnyWindowHandle, App, Context, Entity, Pixels, Size, TestAppContext, Window,
+    base::Root, div,
+};
 use presentation::{
     picker::FilePicker,
     state::{AppState, RecoveryInfo},
@@ -61,4 +67,48 @@ pub(crate) fn offline(cx: &mut TestAppContext) {
         Backend::install(Arc::new(state), cx);
         Stores::install(cx);
     });
+}
+
+/// Draws the window, acts on it and lets the effects settle.
+pub(crate) fn act<R>(
+    cx: &mut TestAppContext,
+    window: AnyWindowHandle,
+    action: impl FnOnce(&mut Window, &mut App) -> R,
+) -> R {
+    let result = cx
+        .update_window(window, |_, window, cx| {
+            window.render_frame(cx);
+            action(window, cx)
+        })
+        .expect("window");
+    cx.run_until_parked();
+    result
+}
+
+/// A view in a scrolling page, as the workspace holds it.
+struct Scrolling(AnyView);
+
+impl Render for Scrolling {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .overflow_y_scrollbar()
+            .child(self.0.clone())
+    }
+}
+
+/// Opens a page in a window of `size`.
+pub(crate) fn open_page<V: Render>(
+    cx: &mut TestAppContext,
+    size: Size<Pixels>,
+    build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
+) -> (Entity<V>, AnyWindowHandle) {
+    let mut page = None;
+    let window = cx.open_window(size, |window, cx| {
+        let view = cx.new(|cx| build(window, cx));
+        page = Some(view.clone());
+        let scrolling = cx.new(|_| Scrolling(view.into()));
+        Root::new(scrolling, window, cx)
+    });
+    (page.unwrap(), window.into())
 }

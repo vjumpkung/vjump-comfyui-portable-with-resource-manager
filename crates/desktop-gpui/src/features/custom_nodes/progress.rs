@@ -8,7 +8,7 @@ use super::model::FailureKind;
 use crate::shared::{
     i18n::{t, tf},
     theme::{PaletteExt as _, RADIUS_LG},
-    ui::{Button, Lucide, ScrollY as _, sized_icon, spinner},
+    ui::{Button, INNER_RADIUS, Lucide, ScrollY as _, sized_icon, spinner},
 };
 
 /// One row of the progress table.
@@ -26,6 +26,7 @@ pub(super) fn progress_table(rows: Vec<ProgressRow>, window: &Window, cx: &App) 
         .w_full()
         .py_2()
         .bg(p.muted)
+        .rounded_t(INNER_RADIUS)
         .text_xs()
         .line_height(px(16.))
         .text_color(p.muted_foreground)

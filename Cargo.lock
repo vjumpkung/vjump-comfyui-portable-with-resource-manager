@@ -2036,6 +2036,7 @@ dependencies = [
  "gpui-kit",
  "gpui-webview",
  "icu_segmenter",
+ "image",
  "infrastructure",
  "open",
  "presentation",
