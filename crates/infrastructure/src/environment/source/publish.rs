@@ -203,9 +203,6 @@ pub(super) fn is_scaffold(directory: &Arc<PinnedDirectory>) -> bool {
 }
 
 pub(super) fn real_directory(meta: &fs::Metadata) -> bool {
-    if !meta.is_dir() || meta.file_type().is_symlink() {
-        return false;
-    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -213,7 +210,7 @@ pub(super) fn real_directory(meta: &fs::Metadata) -> bool {
             return false;
         }
     }
-    true
+    meta.is_dir() && !meta.file_type().is_symlink()
 }
 
 impl Publication {

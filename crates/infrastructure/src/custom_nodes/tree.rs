@@ -75,9 +75,6 @@ fn app_owned(depth: usize, name: &str) -> bool {
 }
 
 pub(crate) fn is_link(meta: &fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -85,7 +82,7 @@ pub(crate) fn is_link(meta: &fs::Metadata) -> bool {
             return true;
         }
     }
-    false
+    meta.file_type().is_symlink()
 }
 
 pub(crate) fn validate_components(components: &[String]) -> Result<(), NodeAppError> {
