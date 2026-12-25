@@ -137,7 +137,7 @@ fn diagnostics_redacts_every_section_and_clipboard_payload() {
 
     // The clipboard receives exactly the redacted text that is returned.
     let clipboard = Arc::new(Recording::default());
-    let outcome = tauri::async_runtime::block_on(copy_report(clipboard.clone(), text.clone()));
+    let outcome = crate::runtime::block_on(copy_report(clipboard.clone(), text.clone()));
     assert!(outcome.copied);
     assert_eq!(outcome.text, text);
     assert_eq!(*clipboard.written.lock().unwrap(), [text]);
@@ -148,7 +148,7 @@ fn clipboard_failure_returns_selectable_redacted_text() {
     let text = report();
     assert_clean(&text);
 
-    let outcome = tauri::async_runtime::block_on(copy_report(Arc::new(Failing), text.clone()));
+    let outcome = crate::runtime::block_on(copy_report(Arc::new(Failing), text.clone()));
     assert!(!outcome.copied);
     assert_eq!(outcome.text, text);
     assert_clean(&outcome.text);

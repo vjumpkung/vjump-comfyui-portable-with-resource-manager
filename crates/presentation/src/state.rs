@@ -101,12 +101,12 @@ use infrastructure::{
 };
 
 use crate::{
-    app_lifecycle::{CloseCoordinator, ShellActions},
     diagnostics::{Clipboard, UnavailableClipboard},
     ipc::{
         error::IpcError,
         node_dto::{NodeOutcomeDto, PlanReviewDto},
     },
+    lifecycle::{CloseCoordinator, ShellActions},
     picker::FilePicker,
     updates::SignedUpdater,
 };
@@ -225,13 +225,13 @@ pub struct RuntimeAdapters {
 
 /// ComfyUI runtime use cases and the live subscription registry.
 pub struct ComfyServices {
-    pub(crate) supervisor: Arc<dyn RuntimeSupervisor>,
+    pub supervisor: Arc<dyn RuntimeSupervisor>,
     pub(crate) hub: RuntimeLogHub,
-    pub(crate) events: Arc<dyn RuntimeEvents>,
+    pub events: Arc<dyn RuntimeEvents>,
     pub(crate) store: Arc<dyn RuntimeStore>,
     pub(crate) status: GetComfyStatus,
     pub(crate) start: StartComfy,
-    pub(crate) stop: StopComfy,
+    pub stop: StopComfy,
     pub(crate) restart: RestartComfy,
     pub(crate) get_options: GetLaunchOptions,
     pub(crate) set_options: SetLaunchOptions,
@@ -239,10 +239,15 @@ pub struct ComfyServices {
     pub(crate) update: UpdateComfy,
     pub(crate) extra_paths: ReadExtraModelPaths,
     pub(crate) manage_extra_paths: ManageExtraModelPaths,
-    pub(crate) subscriptions: Mutex<HashMap<u32, tauri::async_runtime::JoinHandle<()>>>,
+    pub(crate) subscriptions: Mutex<HashMap<u32, tokio::task::JoinHandle<()>>>,
 }
 
 impl ComfyServices {
+    #[doc(hidden)]
+    pub fn hub(&self) -> &RuntimeLogHub {
+        &self.hub
+    }
+
     fn new(
         environment: EnvironmentDeps,
         adapters: RuntimeAdapters,
@@ -297,8 +302,8 @@ pub struct DownloadServices {
     pub(crate) test_credential: TestCredential,
     pub(crate) last_test: Arc<dyn CredentialTester>,
     pub(crate) ids: RandomIds,
-    pub(crate) subscriptions: Mutex<HashMap<u32, tauri::async_runtime::JoinHandle<()>>>,
-    run: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    pub(crate) subscriptions: Mutex<HashMap<u32, tokio::task::JoinHandle<()>>>,
+    run: Mutex<Option<tokio::task::JoinHandle<()>>>,
 }
 
 impl DownloadServices {
@@ -359,7 +364,7 @@ impl DownloadServices {
     /// Starts the queue. Interrupted work is reconciled before any job is admitted.
     pub fn start(&self) {
         let supervisor = self.stack.supervisor.clone();
-        let handle = tauri::async_runtime::spawn(async move {
+        let handle = crate::runtime::spawn(async move {
             if let Err(error) = supervisor.run().await {
                 tracing::error!(?error, "the download supervisor stopped");
             }
@@ -368,6 +373,14 @@ impl DownloadServices {
             .run
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(handle);
+    }
+
+    #[doc(hidden)]
+    pub fn is_running(&self) -> bool {
+        self.run
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_some()
     }
 
     /// Pauses running transfers and waits for their cleanup. Paused work resumes at next start.
@@ -403,13 +416,13 @@ pub struct LibraryServices {
     reconcile: ReconcileModelOperations,
     pub(crate) status: Arc<GetLibraryStatus>,
     pub(crate) epoch: String,
-    pub(crate) subscriptions: Mutex<HashMap<u32, tauri::async_runtime::JoinHandle<()>>>,
+    pub(crate) subscriptions: Mutex<HashMap<u32, tokio::task::JoinHandle<()>>>,
     next_subscription: AtomicU32,
     run: Mutex<Option<LibraryRun>>,
 }
 
 struct LibraryRun {
-    handle: tauri::async_runtime::JoinHandle<()>,
+    handle: tokio::task::JoinHandle<()>,
     shutdown: tokio::sync::oneshot::Sender<()>,
 }
 
@@ -458,8 +471,13 @@ impl LibraryServices {
         }
         let supervisor = self.stack.supervisor.clone();
         let (shutdown, stopped) = tokio::sync::oneshot::channel();
-        let handle = tauri::async_runtime::spawn(supervisor.run_until(stopped));
+        let handle = crate::runtime::spawn(supervisor.run_until(stopped));
         *run = Some(LibraryRun { handle, shutdown });
+    }
+
+    #[doc(hidden)]
+    pub fn is_running(&self) -> bool {
+        self.run.lock().unwrap_or_else(|p| p.into_inner()).is_some()
     }
 
     /// Finishes any in-flight scan, then drops the watcher before returning.
@@ -502,7 +520,7 @@ pub struct GalleryServices {
     pub(crate) transfer: TransferGalleryEntries,
     pub(crate) plan_delete: PlanGalleryDelete,
     pub(crate) delete: DeleteGalleryEntries,
-    pub(crate) open_media: OpenGalleryMedia,
+    pub open_media: OpenGalleryMedia,
     pub(crate) locate: LocateGalleryEntry,
 }
 
@@ -523,10 +541,10 @@ impl GalleryServices {
 /// Custom-node use cases, the event hub and the live subscriptions.
 pub struct NodeServices {
     pub(crate) stack: NodeStack,
-    pub(crate) service: NodeService,
+    pub service: NodeService,
     pub(crate) locate: LocateNode,
     active: Mutex<HashMap<String, CancelToken>>,
-    pub(crate) subscriptions: Mutex<HashMap<u32, tauri::async_runtime::JoinHandle<()>>>,
+    pub(crate) subscriptions: Mutex<HashMap<u32, tokio::task::JoinHandle<()>>>,
     next_subscription: AtomicU32,
     /// Runs the startup scan and the scans requested after a stop, a restart or an update.
     scheduler: Arc<ScanScheduler>,
@@ -717,7 +735,7 @@ impl NodeServices {
 
 /// Use cases that depend on the install root's database.
 pub struct Services {
-    pub(crate) gate: Arc<dyn MaintenanceGate>,
+    pub gate: Arc<dyn MaintenanceGate>,
     pub(crate) curated: Arc<dyn CuratedNodeCatalog>,
     pub(crate) get_settings: GetSettings,
     pub(crate) update_settings: UpdateSettings,
@@ -731,18 +749,33 @@ pub struct Services {
     pub(crate) preview_pip: PreviewPackageChange,
     pub(crate) apply_pip: ApplyPackageChange,
     pub(crate) delete_env: DeleteEnvironment,
-    pub(crate) root: RootInfo,
+    pub root: RootInfo,
     pub(crate) logs_dir: PathBuf,
-    pub(crate) comfy: ComfyServices,
+    pub comfy: ComfyServices,
     pub(crate) downloads: DownloadServices,
     pub(crate) library: LibraryServices,
-    pub(crate) gallery: GalleryServices,
-    pub(crate) nodes: NodeServices,
+    pub gallery: GalleryServices,
+    pub nodes: NodeServices,
     pub(crate) install_update: InstallAppUpdate,
     pub(crate) diagnostics: CollectDiagnostics,
 }
 
 impl Services {
+    /// Where this install root keeps its logs.
+    pub fn logs_dir(&self) -> &std::path::Path {
+        &self.logs_dir
+    }
+
+    #[doc(hidden)]
+    pub fn downloads(&self) -> &DownloadServices {
+        &self.downloads
+    }
+
+    #[doc(hidden)]
+    pub fn library(&self) -> &LibraryServices {
+        &self.library
+    }
+
     /// Starts the model scan loop (the production root starts it after recovery).
     pub fn start_library(&self) {
         self.library.start();
@@ -779,7 +812,7 @@ impl Services {
             },
             Arc::new(FileLogTail::new(&logs_dir)),
             Arc::new(runtime.hub.clone()),
-            env!("CARGO_PKG_VERSION"),
+            crate::identity::version(),
             // Pinned and verified when provisioned, not probed at report time.
             vec![
                 PinnedTool {
@@ -837,7 +870,7 @@ impl Services {
 pub struct AppState {
     services: Result<Services, RecoveryInfo>,
     recovery_setup: Option<SetupServices>,
-    pub(crate) gate: Arc<dyn MaintenanceGate>,
+    pub gate: Arc<dyn MaintenanceGate>,
     opener: Option<Arc<dyn ExistingInstallOpener>>,
     pub(crate) set_credential: SetCredential,
     pub(crate) clear_credential: ClearCredential,
@@ -845,8 +878,8 @@ pub struct AppState {
     pub(crate) ingress: SecretIngress,
     pub(crate) credentials: Arc<dyn CredentialStore + Send + Sync>,
     pub(crate) picker: Arc<dyn FilePicker>,
-    pub(crate) data_dir: PathBuf,
-    pub(crate) close: Arc<CloseCoordinator>,
+    pub data_dir: PathBuf,
+    pub close: Arc<CloseCoordinator>,
     /// A saved install-root change only takes effect after a restart.
     root_switched: AtomicBool,
     shell: OnceLock<Arc<dyn ShellActions>>,
@@ -888,8 +921,13 @@ impl AppState {
 
     /// The root-dependent use cases, or the recovery error every command returns when the
     /// app started without a usable install root.
-    pub(crate) fn services(&self) -> Result<&Services, IpcError> {
+    pub fn services(&self) -> Result<&Services, IpcError> {
         self.services.as_ref().map_err(IpcError::recovery)
+    }
+
+    #[doc(hidden)]
+    pub fn services_mut(&mut self) -> Option<&mut Services> {
+        self.services.as_mut().ok()
     }
 
     pub(crate) fn setup_services(&self) -> Result<&SetupServices, IpcError> {

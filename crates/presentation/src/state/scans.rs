@@ -118,7 +118,7 @@ impl ScanScheduler {
         self.hub.publish(NodeEvent::Changed);
         // Created before the task exists, so even a task that is dropped unpolled ends the run.
         let run = ScanRun(self.clone());
-        tauri::async_runtime::spawn(async move { Self::run(run).await });
+        crate::runtime::spawn(async move { Self::run(run).await });
     }
 
     async fn run(guard: ScanRun) {

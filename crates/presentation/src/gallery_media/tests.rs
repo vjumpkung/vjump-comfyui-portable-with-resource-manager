@@ -16,7 +16,7 @@ use infrastructure::{
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
 use super::*;
-use crate::comfy_window::COMFYUI_WINDOW;
+use crate::windows::COMFYUI_WINDOW;
 
 fn from(start: u64, end: Option<u64>) -> Option<ByteRange> {
     Some(ByteRange::From { start, end })
@@ -235,7 +235,7 @@ impl Fixture {
             request = request.header(header::RANGE, range);
         }
         let request = request.body(Vec::new()).unwrap();
-        tauri::async_runtime::block_on(serve(&self.open, label, &request))
+        crate::runtime::block_on(serve(&self.open, label, &request))
     }
 
     fn get(&self, path: &str, range: Option<&str>) -> http::Response<Vec<u8>> {

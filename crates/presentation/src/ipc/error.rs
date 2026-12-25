@@ -30,7 +30,7 @@ pub struct IpcError {
 }
 
 impl IpcError {
-    pub(crate) fn new(code: &str, message: &str) -> Self {
+    pub fn new(code: &str, message: &str) -> Self {
         Self {
             code: code.to_owned(),
             message: message.to_owned(),

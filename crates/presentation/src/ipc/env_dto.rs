@@ -20,9 +20,9 @@ use specta::Type;
 
 use super::{
     error::IpcError,
-    node_commands,
     node_dto::{CommitInput, PlanReviewDto},
 };
+use crate::commands::nodes;
 
 // ---------------------------------------------------------------------------- small enums
 
@@ -970,7 +970,7 @@ impl SetupActionDto {
                 manager_consent,
                 curated_decisions: curated_decisions
                     .into_iter()
-                    .map(|input| node_commands::decision(input).map(|(_, decision)| decision))
+                    .map(|input| nodes::decision(input).map(|(_, decision)| decision))
                     .collect::<Result<_, _>>()?,
             },
             Self::SkipStep { run_id, step } => SetupAction::SkipStep {

@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use crate::AppState;
+use crate::state::AppState;
 
 enum Phase {
     Initializing,
@@ -8,7 +8,8 @@ enum Phase {
     Exiting,
 }
 
-pub(crate) struct StartupGate {
+/// Orders publishing the composed state against an exit that begins while it is composed.
+pub struct StartupGate {
     phase: Mutex<Phase>,
 }
 
@@ -22,11 +23,7 @@ impl Default for StartupGate {
 
 impl StartupGate {
     #[allow(clippy::result_large_err)]
-    pub(crate) fn publish(
-        &self,
-        state: AppState,
-        publish: impl FnOnce(AppState),
-    ) -> Result<(), AppState> {
+    pub fn publish(&self, state: AppState, publish: impl FnOnce(AppState)) -> Result<(), AppState> {
         let mut phase = self.phase.lock().unwrap_or_else(|error| error.into_inner());
         if !matches!(*phase, Phase::Initializing) {
             return Err(state);
@@ -36,7 +33,7 @@ impl StartupGate {
         Ok(())
     }
 
-    pub(crate) fn begin_exit(&self) -> bool {
+    pub fn begin_exit(&self) -> bool {
         let mut phase = self.phase.lock().unwrap_or_else(|error| error.into_inner());
         match *phase {
             Phase::Initializing | Phase::Exiting => {
@@ -47,14 +44,14 @@ impl StartupGate {
         }
     }
 
-    pub(crate) fn is_ready(&self) -> bool {
+    pub fn is_ready(&self) -> bool {
         matches!(
             *self.phase.lock().unwrap_or_else(|error| error.into_inner()),
             Phase::Ready
         )
     }
 
-    pub(crate) fn is_exiting(&self) -> bool {
+    pub fn is_exiting(&self) -> bool {
         matches!(
             *self.phase.lock().unwrap_or_else(|error| error.into_inner()),
             Phase::Exiting
