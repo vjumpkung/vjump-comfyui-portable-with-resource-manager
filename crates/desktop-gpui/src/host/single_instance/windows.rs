@@ -34,6 +34,8 @@ use super::Acquired;
 const COPYDATA_MARK: usize = 1542;
 const SEND_TIMEOUT_MS: u32 = 10_000;
 const RETRY: Duration = Duration::from_millis(100);
+/// How long a second launch looks for the running manager before giving up.
+const WAIT: Duration = Duration::from_secs(5);
 
 type Activate = Box<dyn Fn() + Send>;
 
@@ -83,7 +85,7 @@ impl Names {
 /// Becomes the single instance, or tells the running one to show itself. `activate` runs on
 /// the listener thread for each later launch.
 pub fn acquire(activate: impl Fn() + Send + 'static) -> Acquired {
-    acquire_named(super::IDENTIFIER, super::WAIT, Box::new(activate))
+    acquire_named(super::IDENTIFIER, WAIT, Box::new(activate))
 }
 
 fn acquire_named(identifier: &str, wait: Duration, activate: Activate) -> Acquired {

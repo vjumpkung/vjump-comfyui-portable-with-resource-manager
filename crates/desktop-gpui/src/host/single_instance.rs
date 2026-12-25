@@ -11,9 +11,6 @@ pub use platform::{Instance, acquire};
 /// The identifier of the Tauri application.
 pub const IDENTIFIER: &str = "dev.vjump.comfyui-desktop";
 
-/// How long a second launch looks for the running manager before giving up.
-pub const WAIT: std::time::Duration = std::time::Duration::from_secs(5);
-
 /// What this launch is.
 pub enum Acquired {
     /// The only one; keep the guard until the process ends.
