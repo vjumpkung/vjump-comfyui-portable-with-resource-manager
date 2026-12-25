@@ -154,7 +154,7 @@ impl RuntimeProcessRunner for Runner {
             mode,
             Mode::Ready | Mode::Foreign | Mode::ReadyThenExit { .. } | Mode::MarkerOnCancel
         ) {
-            Some(TcpListener::bind(("127.0.0.1", port)).await.unwrap())
+            Some(bind_when_free(port).await)
         } else {
             None
         };
@@ -206,17 +206,43 @@ impl RuntimeProcessRunner for Runner {
 /// release would race every other test that binds port 0: the supervisor's own availability
 /// probe then reports a conflict, the start fails before the runner spawns, and the lease is
 /// dropped instead of held. The OS dynamic range starts at 49152 (Windows) or 32768 (Linux), so
-/// ports from a counter below it are unique per fixture and still probed for outside owners.
+/// ports from a counter below it are unique per fixture and still probed for outside owners. The
+/// probe binds without listening: on Unix a child that a parallel test spawns inherits open
+/// sockets until it execs, and an inherited listener would keep the port in use after the probe
+/// released it.
 fn reserve_port() -> Port {
     static NEXT: AtomicU16 = AtomicU16::new(0);
     let base = 20_000 + (std::process::id() % 300) as u16 * 32;
     for _ in 0..32 {
         let candidate = base + NEXT.fetch_add(1, Ordering::SeqCst) % 32;
-        if std::net::TcpListener::bind(("127.0.0.1", candidate)).is_ok() {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        #[cfg(unix)]
+        socket.set_reuseaddr(true).unwrap();
+        if socket
+            .bind((std::net::Ipv4Addr::LOCALHOST, candidate).into())
+            .is_ok()
+        {
             return Port::new(candidate).unwrap();
         }
     }
     panic!("no free test port in {base}..{}", base + 32)
+}
+/// Binds the port the supervisor just probed. A child that a parallel test spawned meanwhile can
+/// hold an inherited copy of the probe's listener until it execs, so "in use" is retried briefly.
+async fn bind_when_free(port: u16) -> TcpListener {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match TcpListener::bind(("127.0.0.1", port)).await {
+            Ok(listener) => return listener,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::AddrInUse
+                    && tokio::time::Instant::now() < deadline =>
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            Err(error) => panic!("the fake ComfyUI could not bind port {port}: {error}"),
+        }
+    }
 }
 /// The readiness timeout of tests that assert the timeout itself (they wait for it to elapse).
 const TIMEOUT_UNDER_TEST: Duration = Duration::from_millis(700);
