@@ -39,6 +39,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev \
+            libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libwayland-dev \
+            libfontconfig1-dev libfreetype-dev libxkbcommon-dev \
             libgtk-3-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \
@@ -81,6 +83,8 @@ jobs:
       # The desktop crate embeds ui/dist at compile time, so build the real UI first.
       - name: Build UI
         run: pnpm -C ui build
+      - name: Build GPUI viewer
+        run: pnpm -C ui build:viewer
 
       - name: Rust format
         run: cargo fmt --all -- --check
@@ -93,6 +97,8 @@ jobs:
 
       - name: Build desktop (release assets embedded)
         run: cargo build -p desktop --locked --features tauri/custom-protocol
+      - name: Build GPUI desktop
+        run: cargo build -p desktop-gpui --locked
 
       - name: Architecture dependency tests
         run: node --test scripts/check-arch-deps.test.mjs
