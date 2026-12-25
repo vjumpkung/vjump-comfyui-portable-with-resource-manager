@@ -11,7 +11,16 @@ const allowedWorkspaceEdges = new Map([
   ['domain', new Set()],
   ['application', new Set(['domain'])],
   ['infrastructure', new Set(['application', 'domain'])],
-  ['desktop', new Set(['application', 'infrastructure', 'domain'])],
+  ['presentation', new Set(['application', 'infrastructure', 'domain'])],
+  ['desktop', new Set(['presentation', 'application', 'infrastructure', 'domain'])],
+  ['desktop-gpui', new Set(['presentation', 'application', 'infrastructure', 'domain'])],
+]);
+
+// UI frameworks each package must stay free of, as dependency name prefixes.
+const forbiddenPrefixes = new Map([
+  ['presentation', ['tauri', 'gpui']],
+  ['desktop', ['gpui']],
+  ['desktop-gpui', ['tauri']],
 ]);
 
 export function check(metadata) {
@@ -35,6 +44,9 @@ export function check(metadata) {
       }
       if (pkg.name === 'infrastructure' && (name === 'desktop' || name.startsWith('tauri'))) {
         violations.add(`infrastructure: forbidden direct dependency "${name}"`);
+      }
+      if (forbiddenPrefixes.get(pkg.name)?.some((prefix) => name.startsWith(prefix))) {
+        violations.add(`${pkg.name}: forbidden direct dependency "${name}"`);
       }
       if (isWorkspaceDependency && !allowedWorkspaceEdges.get(pkg.name)?.has(name)) {
         violations.add(`${pkg.name}: forbidden workspace edge to "${name}"`);

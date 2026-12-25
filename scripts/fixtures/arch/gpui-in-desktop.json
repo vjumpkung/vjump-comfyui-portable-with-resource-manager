@@ -1,0 +1,552 @@
+{
+  "packages": [
+    {
+      "name": "domain",
+      "id": "fixture:domain",
+      "dependencies": [
+        {
+          "name": "thiserror",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        }
+      ]
+    },
+    {
+      "name": "application",
+      "id": "fixture:application",
+      "dependencies": [
+        {
+          "name": "domain",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "thiserror",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "async-trait",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        }
+      ]
+    },
+    {
+      "name": "infrastructure",
+      "id": "fixture:infrastructure",
+      "dependencies": [
+        {
+          "name": "application",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "domain",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "rusqlite",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        }
+      ]
+    },
+    {
+      "name": "presentation",
+      "id": "fixture:presentation",
+      "dependencies": [
+        {
+          "name": "application",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "domain",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "infrastructure",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "tokio",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "http",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "url",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        }
+      ]
+    },
+    {
+      "name": "desktop",
+      "id": "fixture:desktop",
+      "dependencies": [
+        {
+          "name": "presentation",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "application",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "domain",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "infrastructure",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "tauri",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "tauri-plugin-log",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "gpui-kit",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        }
+      ]
+    },
+    {
+      "name": "desktop-gpui",
+      "id": "fixture:desktop-gpui",
+      "dependencies": [
+        {
+          "name": "presentation",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "application",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "domain",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "infrastructure",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        },
+        {
+          "name": "gpui-kit",
+          "kind": null,
+          "rename": null,
+          "optional": false,
+          "target": null
+        }
+      ]
+    },
+    {
+      "name": "thiserror",
+      "id": "fixture:thiserror",
+      "dependencies": []
+    },
+    {
+      "name": "async-trait",
+      "id": "fixture:async-trait",
+      "dependencies": []
+    },
+    {
+      "name": "rusqlite",
+      "id": "fixture:rusqlite",
+      "dependencies": []
+    },
+    {
+      "name": "tokio",
+      "id": "fixture:tokio",
+      "dependencies": []
+    },
+    {
+      "name": "http",
+      "id": "fixture:http",
+      "dependencies": []
+    },
+    {
+      "name": "url",
+      "id": "fixture:url",
+      "dependencies": []
+    },
+    {
+      "name": "tauri",
+      "id": "fixture:tauri",
+      "dependencies": []
+    },
+    {
+      "name": "tauri-plugin-log",
+      "id": "fixture:tauri-plugin-log",
+      "dependencies": []
+    },
+    {
+      "name": "gpui-kit",
+      "id": "fixture:gpui-kit",
+      "dependencies": []
+    }
+  ],
+  "workspace_members": [
+    "fixture:domain",
+    "fixture:application",
+    "fixture:infrastructure",
+    "fixture:presentation",
+    "fixture:desktop",
+    "fixture:desktop-gpui"
+  ],
+  "resolve": {
+    "nodes": [
+      {
+        "id": "fixture:domain",
+        "deps": [
+          {
+            "name": "thiserror",
+            "pkg": "fixture:thiserror",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "fixture:application",
+        "deps": [
+          {
+            "name": "domain",
+            "pkg": "fixture:domain",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "thiserror",
+            "pkg": "fixture:thiserror",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "async_trait",
+            "pkg": "fixture:async-trait",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "fixture:infrastructure",
+        "deps": [
+          {
+            "name": "application",
+            "pkg": "fixture:application",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "domain",
+            "pkg": "fixture:domain",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "rusqlite",
+            "pkg": "fixture:rusqlite",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "fixture:presentation",
+        "deps": [
+          {
+            "name": "application",
+            "pkg": "fixture:application",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "domain",
+            "pkg": "fixture:domain",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "infrastructure",
+            "pkg": "fixture:infrastructure",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "tokio",
+            "pkg": "fixture:tokio",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "http",
+            "pkg": "fixture:http",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "url",
+            "pkg": "fixture:url",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "fixture:desktop",
+        "deps": [
+          {
+            "name": "presentation",
+            "pkg": "fixture:presentation",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "application",
+            "pkg": "fixture:application",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "domain",
+            "pkg": "fixture:domain",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "infrastructure",
+            "pkg": "fixture:infrastructure",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "tauri",
+            "pkg": "fixture:tauri",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "tauri_plugin_log",
+            "pkg": "fixture:tauri-plugin-log",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "gpui_kit",
+            "pkg": "fixture:gpui-kit",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "fixture:desktop-gpui",
+        "deps": [
+          {
+            "name": "presentation",
+            "pkg": "fixture:presentation",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "application",
+            "pkg": "fixture:application",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "domain",
+            "pkg": "fixture:domain",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "infrastructure",
+            "pkg": "fixture:infrastructure",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          },
+          {
+            "name": "gpui_kit",
+            "pkg": "fixture:gpui-kit",
+            "dep_kinds": [
+              {
+                "kind": null,
+                "target": null
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

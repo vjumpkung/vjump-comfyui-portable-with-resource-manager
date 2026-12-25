@@ -12,6 +12,10 @@ test('clean workspace allows inward edges and only checks direct dependencies', 
   assert.deepEqual(check(fixture('clean')), []);
 });
 
+test('both editions may use the presentation layer and their own UI framework', () => {
+  assert.deepEqual(check(fixture('clean-editions')), []);
+});
+
 for (const [name, violation] of [
   ['renamed-dep', /domain: forbidden direct dependency "serde"/],
   ['optional-dep', /domain: forbidden direct dependency "serde"/],
@@ -20,6 +24,11 @@ for (const [name, violation] of [
   ['target-specific-dep', /domain: forbidden direct dependency "tokio"/],
   ['forbidden-workspace-edge', /application: forbidden workspace edge to "infrastructure"/],
   ['tauri-in-infrastructure', /infrastructure: forbidden direct dependency "tauri-plugin-log"/],
+  ['tauri-in-presentation', /presentation: forbidden direct dependency "tauri"/],
+  ['gpui-in-presentation', /presentation: forbidden direct dependency "gpui-kit"/],
+  ['tauri-in-desktop-gpui', /desktop-gpui: forbidden direct dependency "tauri-plugin-log"/],
+  ['gpui-in-desktop', /desktop: forbidden direct dependency "gpui-kit"/],
+  ['forbidden-edition-edge', /desktop-gpui: forbidden workspace edge to "desktop"/],
 ]) {
   test(`rejects ${name}`, () => {
     assert.ok(check(fixture(name)).some((message) => violation.test(message)));
